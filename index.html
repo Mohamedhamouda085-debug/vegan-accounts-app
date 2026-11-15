@@ -426,7 +426,7 @@ body.shxf #shx-ch{order:8}
     </section>
 
     <section id="v-stm" class="hide">
-      <div class="sub"><button id="stm-back" aria-label="رجوع"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><b id="stm-title"></b><button id="stm-pdf" aria-label="PDF" style="width:auto;padding:0 14px;font-weight:700">PDF</button></div>
+      <div class="sub"><button id="stm-back" aria-label="رجوع"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><b id="stm-title"></b><button id="stm-ren" class="hide" type="button" aria-label="تعديل الاسم" style="width:auto;padding:0 10px;font-weight:700;font-size:13px">تعديل الاسم</button><button id="stm-pdf" aria-label="PDF" style="width:auto;padding:0 14px;font-weight:700">PDF</button></div>
       <div class="tot" id="stm-tot"></div>
       <div class="mrow"><select id="stm-month" aria-label="الشهر"></select></div>
       <div class="tbw"><table class="tb" id="stm-tb"></table></div>
@@ -2636,6 +2636,7 @@ function auChecks() {
   }
   /* اسم ظهر مرة أو اتنين بس ومش في قائمة الأسماء المعتمدة: غالبًا غلطة إملائية */
   const listed = new Map(); for (const p of S.party || []) { let s = listed.get(p.account); if (!s) listed.set(p.account, s = new Set()); s.add(nrm(cl(p.name))); }
+  for (const d of docsOf('ren')) { const s0 = listed.get(d.data.a); if (s0) s0.add(nrm(cl(d.data.to))); }
   for (const A of PARTY_ACC) {
     const L = listed.get(A); if (!L || L.size < 3) continue; const g = new Map();
     for (const e of full) { const s = side(e, A), raw = s && cl(s.party); if (!raw || L.has(nrm(raw))) continue; const k = nrm(raw), o = g.get(k) || { raw, n:0, e }; o.n++; o.e = e; g.set(k, o); }
@@ -2968,6 +2969,55 @@ function spec(A) {
     T('المنتج', m => m.e.prod), N('الكمية', m => m.e.qty, { z:1 }), N('الخصم', m => m.e.disc, { z:1, pct:1 }), N('سعر الوحدة', m => m.e.price, { z:1 }),
     N('مدين', m => m.d, { z:1, sum:1 }), N('دائن', m => m.c, { z:1, sum:1 }), N('الرصيد', m => m.run, { neg:1 })];
 }
+/* ---------- تعديل اسم طرف (عميل / مورد / موظف / شريك / عهدة ...) في كل قيوده مرة واحدة ---------- */
+/* بيعدّل pa/pb في القيود اللي الحساب فيها هو الحساب ده فقط (المبالغ والتواريخ والأرقام زي ما هي). والتعديل كله في خطوة رجوع واحدة (↶) */
+function renPlan(A, old, nw) {
+  const alt = A === 'الموردين' ? e => (e.dr === 'المشتريات' ? 'pa' : e.cr === 'المشتريات' ? 'pb' : '') : A === 'العملاء' ? e => (/^مبيعات/.test(e.dr || '') ? 'pa' : /^مبيعات/.test(e.cr || '') ? 'pb' : '') : () => '';
+  const hits = [];
+  for (const e of live()) {
+    const sd = e.dr === A ? 'pa' : e.cr === A ? 'pb' : '';
+    if (sd) {
+      const n = cl(e[sd]); if (n !== old && !(n === nw && e[sd] !== nw)) continue;
+      const od = sd === 'pa' ? 'pb' : 'pa', patch = { [sd]:nw }; if (cl(e[od]) === old) patch[od] = nw;
+      hits.push({ e, patch });
+    } else { const a = alt(e); if (a && cl(e[a]) === old) hits.push({ e, patch:{ [a]:nw } }); }
+  }
+  return hits;
+}
+async function renRun(A, old, nw, fromEmp) {
+  old = cl(old); nw = cl(nw);
+  if (!canWrite()) return false;
+  if (!nw) { toast('اكتب الاسم الجديد'); return false; }
+  if (nw === old) { toast('الاسم زي ما هو'); return false; }
+  if (nw.length > 80 || nw === NONAME) { toast('الاسم ده مش مقبول'); return false; }
+  const allEmps = A === 'المرتبات' ? docsOf('emp') : [];
+  if (allEmps.some(d => cl(d.data.name) !== old && nrm(cl(d.data.name)) === nrm(nw))) { toast('فيه موظف تاني بنفس الاسم ده، مينفعش ندمج موظفين'); return false; }
+  const hits = renPlan(A, old, nw), emps = allEmps.filter(d => cl(d.data.name) === old);
+  if (!hits.length && !emps.length) { toast('مفيش قيود بالاسم ده'); return !!fromEmp; }
+  if (!hits.length && fromEmp) return true;
+  if (S.profile.role === 'accountant' && hits.some(h => S.closed.has(h.e.date.slice(0, 7)))) { toast('فيه قيد في شهر مقفول'); return false; }
+  const ex = names(A).some(n => nrm(n) === nrm(nw) && nrm(n) !== nrm(old));
+  const mons = new Set(hits.map(h => h.e.date.slice(0, 7))).size;
+  const sample = hits.slice().sort((a, b) => a.e.date.localeCompare(b.e.date) || (a.e.no || 0) - (b.e.no || 0)).slice(0, 3).map(h => '• قيد ' + (h.e.no || '') + ' · ' + h.e.date + ' · ' + fmt0(h.e.amtD || h.e.amtC)).join('\n');
+  const msg = 'تعديل الاسم في ' + accT(A) + ':\n«' + old + '» ← «' + nw + '»\n\nهيتعدل ' + hits.length + ' قيد في ' + mons + ' شهر\n' + sample + (hits.length > 3 ? '\n…' : '') +
+    (emps.length && !fromEmp ? '\nوكمان بيانات الموظف.' : '') + (ex ? '\n\n⚠ الاسم الجديد موجود قبل كده: الحسابين هيتدمجوا في حساب واحد.' : '') +
+    '\n\nالمبالغ والتواريخ وأرقام القيود مش هتتغير، وتقدر ترجع في التعديل بسهم الرجوع.\nتكمل؟';
+  if (!confirm(msg)) return false;
+  const au0 = auSnap(), t = Date.now();
+  await jBatch(async () => {
+    for (const h of hits) { const e = { ...h.e, ...h.patch, updated:Math.max(t, (h.e.updated || 0) + 1), dirty:true }; S.ent.set(e.id, e); await entPut(e); }
+    if (!fromEmp) for (const d of emps) docSave('emp', d.id, { ...d.data, name:nw });
+    docSave('ren', 'ren:' + uid8(), { a:A, from:old, to:nw });
+  });
+  toast('اتعدّل الاسم في ' + hits.length + ' قيد'); setTimeout(() => auPost(au0, 'الاسم اتعدّل'), 80);
+  return true;
+}
+async function renStart(A, old) {
+  if (!canWrite() || !old || old === NONAME) return;
+  const v = await askText('اكتب الاسم الصح بدل «' + old + '» (' + accT(A) + ')', { def:old, rtl:true });
+  if (v === null) return;
+  if (await renRun(A, old, v)) { S.party_ = cl(v); render(); sync(); }
+}
 function openStm(party) { S.party_ = party; S.stmMonth = null; push_('stm'); }
 function renderStm() {
   const A = S.acc, cols = spec(A), mv = movements(A, S.party_), id = 'm:' + A;
@@ -2980,6 +3030,7 @@ function renderStm() {
   const fr = gridRows(id, cols, rows);
   const ttl = accT(A) + (S.party_ === null ? ' (كل الحركات)' : ' / ' + (S.party_ || 'بدون اسم'));
   $('#stm-title').textContent = ttl; $('#ph-t').textContent = 'تحليل ' + ttl + (S.stmMonth === '*' ? '' : ' - شهر ' + S.stmMonth);
+  $('#stm-ren').classList.toggle('hide', !(canWrite() && PARTY_ACC.includes(A) && S.party_ && S.party_ !== NONAME));
   const d = rows.reduce((a, m) => a + m.d, 0), c = rows.reduce((a, m) => a + m.c, 0), n = mv.length ? mv[mv.length - 1].run : 0;
   $('#stm-tot').innerHTML = '<div><small>مدين</small><b dir="ltr">' + fmt(d) + '</b></div><div><small>دائن</small><b dir="ltr">' + fmt(c) + '</b></div><div><small>الرصيد (' + balTxt(n) + ')</small><b dir="ltr">' + fmt(Math.abs(n)) + '</b></div>';
   const cap = capOf(CAP);
@@ -4515,9 +4566,11 @@ function hsClick(e) {
   if (e.target.closest('#he-save')) {
     const g = id => $(id).value, name = cl(g('#he-name')), sal = num(g('#he-sal'));
     if (!name || !(sal > 0)) { $('#he-err').textContent = 'اكتب الاسم والراتب.'; return; }
-    const id = S.hs.id || 'emp:' + uid8();
-    docSave('emp', id, { name, salary:sal, days:num(g('#he-days')) || 30, hours:num(g('#he-hours')) || 8, otMul:num(g('#he-ot')), start:g('#he-start') || todayStr().slice(0, 7), opening:num(g('#he-open')), active:$('#he-act').checked });
-    closeHS(); renderHR(); toast('تم الحفظ'); return;
+    const id = S.hs.id || 'emp:' + uid8(), prev = S.hs.id && S.docs.get(S.hs.id) ? cl(S.docs.get(S.hs.id).data.name) : '';
+    const data = { name, salary:sal, days:num(g('#he-days')) || 30, hours:num(g('#he-hours')) || 8, otMul:num(g('#he-ot')), start:g('#he-start') || todayStr().slice(0, 7), opening:num(g('#he-open')), active:$('#he-act').checked };
+    const fin = () => { docSave('emp', id, data); closeHS(); renderHR(); toast('تم الحفظ'); };
+    if (prev && prev !== name) { renRun('المرتبات', prev, name, true).then(ok => { if (ok) fin(); }); return; }
+    fin(); return;
   }
   if (e.target.closest('#he-del')) {
     if (!confirm('تحذف الموظف ده؟ (الحضور القديم هيفضل محفوظ)')) return;
@@ -5041,7 +5094,8 @@ function fillSelect(el, val) {
   el.value = val || ''; syncPk('#' + el.id);
 }
 function names(account) {
-  const set = new Set(S.party.filter(p => p.account === account).map(p => cl(p.name)));
+  const rn = new Set(docsOf('ren').filter(d => d.data.a === account).map(d => nrm(cl(d.data.from))));
+  const set = new Set(S.party.filter(p => p.account === account && !rn.has(nrm(cl(p.name)))).map(p => cl(p.name)));
   if (account) for (const e of S.ent.values()) {
     if (e.dr === account && e.pa) set.add(cl(e.pa));
     if (e.cr === account && e.pb) set.add(cl(e.pb));
@@ -5308,7 +5362,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.54';
+const VER = '1.55';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
@@ -5395,7 +5449,7 @@ async function loadUsers() {
 function askText(title, o = {}) {
   return new Promise(res => {
     const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px';
-    ov.innerHTML = '<div style="background:#fff;border-radius:16px;padding:16px;width:100%;max-width:380px;direction:rtl"><div style="font-weight:700;margin-bottom:10px;white-space:pre-wrap;line-height:1.7">' + esc(title) + '</div><input id="ask-in" type="' + (o.pw ? 'password' : 'text') + '"' + (o.num ? ' inputmode="numeric"' : '') + ' dir="ltr" placeholder="' + esc(o.ph || '') + '" value="' + esc(o.def || '') + '" style="width:100%"><div class="actions" style="margin-top:12px"><button class="btn" id="ask-ok">تم</button><button class="btn ghost" id="ask-x">إلغاء</button></div></div>';
+    ov.innerHTML = '<div style="background:#fff;border-radius:16px;padding:16px;width:100%;max-width:380px;direction:rtl"><div style="font-weight:700;margin-bottom:10px;white-space:pre-wrap;line-height:1.7">' + esc(title) + '</div><input id="ask-in" type="' + (o.pw ? 'password' : 'text') + '"' + (o.num ? ' inputmode="numeric"' : '') + ' dir="' + (o.rtl ? 'rtl' : 'ltr') + '" placeholder="' + esc(o.ph || '') + '" value="' + esc(o.def || '') + '" style="width:100%"><div class="actions" style="margin-top:12px"><button class="btn" id="ask-ok">تم</button><button class="btn ghost" id="ask-x">إلغاء</button></div></div>';
     document.body.appendChild(ov); const inp = ov.querySelector('#ask-in'); setTimeout(() => inp.focus(), 60);
     const done = v => { ov.remove(); res(v); };
     ov.querySelector('#ask-ok').onclick = () => done(inp.value); ov.querySelector('#ask-x').onclick = () => done(null); inp.onkeydown = e => { if (e.key === 'Enter') done(inp.value); };
@@ -5929,6 +5983,7 @@ async function init() {
   $('#lg-month').onchange = e => { S.lgMonth = e.target.value; renderLG(); };
   $('#stm-month').onchange = e => { S.stmMonth = e.target.value; renderStm(); };
   $('#stm-pdf').onclick = () => doPrint($('#ph-t').textContent);
+  $('#stm-ren').onclick = () => renStart(S.acc, S.party_);
   $('#lock-go').onclick = tryUnlock; $('#s-bio-btn').onclick = bioToggle; $('#s-pin-btn').onclick = pinToggle; $('#lock-pin-go').onclick = tryPin; $('#lock-pin').onkeydown = e => { if (e.key === 'Enter') tryPin(); }; 
   $('#s-url-save').onclick = () => { const u = $('#s-url').value.trim().replace(/\/+$/, ''); if (!/^https:\/\/[\w.-]+\.[a-z]{2,}$/i.test(u)) { toast('اكتب الرابط كامل زي https://xxxx.supabase.co'); return; } if (u === url()) { toast('نفس الرابط الحالي'); return; } if (!confirm('هتغيّر السيرفر اللي التطبيق بيتصل بيه. متأكد؟')) return; localStorage.setItem('sb_url', u); toast('اتحفظ. بنعيد فتح التطبيق…'); setTimeout(() => location.reload(), 900); };
   $('#lock-pw').onclick = () => { $('#lock').classList.add('hide'); showLogin(''); }; /* بنفتح شاشة كلمة المرور من غير ما نمسح الجلسة، عشان البصمة تفضل شغالة لما تقفل التطبيق وتفتحه */
