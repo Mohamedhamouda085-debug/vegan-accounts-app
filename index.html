@@ -578,7 +578,7 @@ body.shxf #shx-ch{order:8}
       <select id="e-pb" class="hide" data-ph="— بدون —" data-new="1" data-none="1"></select><button type="button" class="pkb" id="e-pb-b" data-for="#e-pb"></button></div>
       <label>المنتج</label>
       <select id="e-prod" class="hide" data-ph="— بدون —" data-new="1" data-none="1"></select><button type="button" class="pkb" id="e-prod-b" data-for="#e-prod"></button>
-      <div id="e-src-w" class="hide"><label for="e-src">مصدر البضاعة (للتكاليف)</label><select id="e-src"></select></div>
+      <div id="e-src-w" class="hide"><label for="e-src">مصدر البضاعة (للتكاليف)</label><select id="e-src"></select><label for="e-src2" style="margin-top:8px">قسّم على خام تاني (اختياري، والفاتورة تفضل بيعة واحدة)</label><select id="e-src2"></select><div id="e-s2f" class="hide"><div class="grid"><div><label for="e-q2">كمية الخام التاني (كجم من البيعة)</label><input id="e-q2" inputmode="decimal" dir="ltr" placeholder="0"></div><div><label for="e-l2">فاقده %</label><input id="e-l2" inputmode="decimal" dir="ltr" placeholder="0"></div></div><label for="e-o2">تشغيل الخام التاني (جنيه / كجم خام)</label><input id="e-o2" inputmode="decimal" dir="ltr" placeholder="0"><div class="note" id="e-s2n"></div></div></div>
       <div class="grid">
         <div><label for="e-qty">الكمية</label><input id="e-qty" inputmode="decimal" dir="ltr"></div>
         <div><label for="e-disc">الخصم %</label><input id="e-disc" inputmode="decimal" dir="ltr" placeholder="مثال: 2"></div>
@@ -3389,22 +3389,38 @@ async function csGen(sale, force) {
   if (!t || !st || sale.date < st) return drop();
   const man = !!(old && old.man), disc = +sale.disc || 0, outQ = (+sale.qty || 0) * (1 - disc);
   if (!(outQ > 0)) return drop();
+  let p2 = man && old.p2 && old.p2.raw ? old.p2 : null; /* تقسيم على خام تاني: p2 = { raw, q (كجم من البيعة), loss, opr (تشغيل/كجم خام) } */
+  if (p2 && !((+p2.q || 0) > 0 && (+p2.q || 0) < (+sale.qty || 0) && (+p2.loss || 0) + disc < 1 && csKey(p2.raw) !== csKey(old.raw))) p2 = null;
+  const outQ2 = p2 ? (+p2.q) * (1 - disc) : 0, outQ1 = outQ - outQ2;
   const cands = [man ? old.raw : t.raw].filter(Boolean), stock = csStock(sale.date);
   const lossOf = r => man ? +old.loss || 0 : (t.loss != null && t.loss !== '') ? +t.loss || 0 : csRawDef(r) ? +csRawDef(r).loss || 0 : 0;
-  const mkPick = r => { const loss = lossOf(r), tot = loss + disc; if (tot >= 1) return null; const x = stock.get(csKey(r)); return { raw:r, loss, tot, rawQ:outQ / (1 - tot), x }; };
+  const mkPick = r => { const loss = lossOf(r), tot = loss + disc; if (tot >= 1) return null; const x = stock.get(csKey(r)); return { raw:r, loss, tot, rawQ:outQ1 / (1 - tot), x }; };
   let pk = null;
   for (const r of cands) { const p = mkPick(r); if (p && p.x && p.x.last > 0 && p.x.q >= p.rawQ - 0.5) { pk = p; break; } } /* أول خام (بالأولوية) رصيده يكفي */
   if (!pk && !force && !man) { toast('اتسجلت كبيعة من بره: مفيش خام كفاية في المخزون'); return drop(); }
   if (!pk) for (const r of cands) { const p = mkPick(r); if (p && p.x && p.x.last > 0) { pk = p; break; } }
   if (!pk) { toast('مفيش سعر مخزون للخام، التكلفة ما اتحسبتش'); return drop(); }
   const { raw, loss, tot, rawQ } = pk, fc = csFifo(pk.x, rawQ), avg = fc / rawQ;
+  let q2 = null;
+  if (p2) {
+    const x2 = stock.get(csKey(p2.raw)), tot2 = (+p2.loss || 0) + disc;
+    if (!x2 || !(x2.last > 0)) { toast('مفيش سعر مخزون للخام التاني (' + p2.raw + ')، التكلفة ما اتحسبتش'); return drop(); }
+    const rawQ2 = outQ2 / (1 - tot2), fc2 = csFifo(x2, rawQ2), opr2 = p2.opr != null && p2.opr !== '' ? +p2.opr || 0 : (+t.op || 0);
+    q2 = { rawQ2, fc2, op2:rawQ2 * opr2, opr2, nm:p2.raw, tot2 };
+  }
   const maxNo = Math.max(0, ...live().map(z => z.no || 0)), now = Date.now(); let n = 0;
   const mk = o => Object.assign({ id:crypto.randomUUID(), no:maxNo + (++n), date:sale.date, stmt:'تكاليف', pa:'', pb:'', star:false, opening:false, deleted:false, updated:now, dirty:true }, o);
   const put = async e => { S.ent.set(e.id, e); await entPut(e); return e; };
-  const e1 = await put(mk({ dr:CS_COGS, cr:CS_RAW, prod:raw, qty:rawQ, disc:tot, price:fc / outQ, amtD:fc, amtC:fc }));
+  const e1 = await put(mk({ dr:CS_COGS, cr:CS_RAW, prod:raw, qty:rawQ, disc:tot, price:fc / outQ1, amtD:fc, amtC:fc }));
   const op = rawQ * (+t.op || 0); let e2 = null;
   if (op > 0) e2 = await put(mk({ dr:CS_COGS, cr:'المصروفات', pb:'تشغيل منتج', prod:raw, qty:rawQ, disc:0, price:+t.op, amtD:op, amtC:op }));
   const lk = { sale:sale.id, e1:e1.id, e2:e2 ? e2.id : '', raw, loss, man, rawQ, avg, cost:fc, op, outQ, sig:csSig(sale) };
+  if (q2) {
+    const b1 = await put(mk({ dr:CS_COGS, cr:CS_RAW, prod:q2.nm, qty:q2.rawQ2, disc:q2.tot2, price:q2.fc2 / outQ2, amtD:q2.fc2, amtC:q2.fc2 })); let b2 = null;
+    if (q2.op2 > 0) b2 = await put(mk({ dr:CS_COGS, cr:'المصروفات', pb:'تشغيل منتج', prod:q2.nm, qty:q2.rawQ2, disc:0, price:q2.opr2, amtD:q2.op2, amtC:q2.op2 }));
+    lk.c1 = fc; lk.o1 = op; lk.cost = fc + q2.fc2; lk.op = op + q2.op2; lk.ex = [b1.id, ...(b2 ? [b2.id] : [])];
+    lk.p2 = { raw:q2.nm, q:+p2.q, loss:+p2.loss || 0, opr:q2.opr2, outQ:outQ2, rawQ:q2.rawQ2, avg:q2.fc2 / q2.rawQ2, cost:q2.fc2, op:q2.op2, e1:b1.id, e2:b2 ? b2.id : '' };
+  }
   docSave('cl', 'cl:' + sale.id, lk);
   return lk;
 }
@@ -3420,10 +3436,26 @@ function csSrcUpdate() {
   const pref = cur || (lk ? (lk.out ? 'out' : lk.raw) : localStorage.getItem('cs_src:' + csKey(prod)) || '');
   $('#e-src').innerHTML = '<option value="">اختار مصدر البضاعة</option><option value="out">من بره (بدون مخزون وبدون تكاليف)</option>' + names.map(n => '<option value="' + esc(n) + '">من المخزون: ' + esc(n) + '</option>').join('');
   $('#e-src').value = [...$('#e-src').options].some(o => o.value === pref) ? pref : '';
+  const s2 = $('#e-src2'), first = !s2.options.length, cur2 = s2.value, want2 = cur2 || (first && lk && lk.p2 ? lk.p2.raw : '');
+  s2.innerHTML = '<option value="">من خام واحد بس (من غير تقسيم)</option>' + names.filter(n => csKey(n) !== csKey($('#e-src').value)).map(n => '<option value="' + esc(n) + '">والباقي من: ' + esc(n) + '</option>').join('');
+  s2.value = [...s2.options].some(o => o.value === want2) ? want2 : '';
+  if (first && lk && lk.p2 && s2.value) { $('#e-q2').value = +(+lk.p2.q).toFixed(4); $('#e-l2').value = +(lk.p2.loss * 100).toFixed(4); $('#e-o2').value = +(+lk.p2.opr || 0).toFixed(4); }
+  csSrc2Ui();
 }
-function csSame(e, old, src) {
+/* تقسيم تكلفة البيعة على خامين: الفاتورة بيعة واحدة، والتكلفة بتتوزع (كل خام بفاقده وتشغيله) */
+function csSrc2Ui(chg) {
+  const s2 = $('#e-src2'), f = $('#e-s2f'); if (!s2 || !f) return; const on = !!s2.value && $('#e-src').value && $('#e-src').value !== 'out';
+  f.classList.toggle('hide', !on); if (!on) return;
+  const t = csTpl(comboVal('#e-prod')), rd = csRawDef(s2.value);
+  if (chg) { $('#e-l2').value = rd ? +(+rd.loss * 100).toFixed(4) : ''; $('#e-o2').value = t && +t.op ? +t.op : ''; }
+  const qty = num($('#e-qty').value), q2 = num($('#e-q2').value); $('#e-s2n').textContent = q2 > 0 && qty > 0 ? (q2 < qty ? 'الخام الأول: ' + fmt(qty - q2) + ' كجم، والخام التاني: ' + fmt(q2) + ' كجم (من إجمالي ' + fmt(qty) + ').' : 'كمية الخام التاني لازم تكون أقل من إجمالي كمية البيعة.') : 'اكتب كمية الجزء اللي طلع من الخام التاني، والباقي بيتحسب من الخام الأول.';
+}
+document.addEventListener('change', e => { if (e.target && e.target.id === 'e-src2') csSrc2Ui(true); else if (e.target && e.target.id === 'e-src') { csSrcUpdate(); } });
+document.addEventListener('input', e => { if (e.target && (e.target.id === 'e-q2' || e.target.id === 'e-qty')) csSrc2Ui(); });
+function csSame(e, old, src, src2) {
   if (src === 'out') return !!old.out;
   if (old.out || old.fg || csKey(old.raw) !== csKey(src)) return false;
+  { const a = old.p2, b = src2; if (!!a !== !!b) return false; if (a && (csKey(a.raw) !== csKey(b.raw) || Math.abs((+a.q || 0) - b.q) > 1e-9 || Math.abs((+a.loss || 0) - b.loss) > 1e-9 || Math.abs((+a.opr || 0) - b.op) > 1e-9)) return false; }
   const live1 = id => { const z = id && S.ent.get(id); return !!z && !z.deleted; };
   if (!live1(old.e1) || (old.op > 0 && !live1(old.e2))) return false;
   if (old.sig) return old.sig === csSig(e);
@@ -3439,16 +3471,16 @@ function csKeep(e, lk) { /* تعديل في السعر أو المبلغ أو ا
   if (lk.sig) return lk.sig === csSig(e);
   const z = S.ent.get(lk.e1); return z.date === e.date && csKey(z.prod) === csKey(lk.raw) && Math.abs((+lk.outQ || 0) - (+e.qty || 0) * (1 - (+e.disc || 0))) < 1e-6;
 }
-async function csApplySrc(e, src) {
+async function csApplySrc(e, src, src2) {
   if (src == null) { const lk = csLink(e.id); if (csKeep(e, lk)) return lk.out ? null : lk; return csGen(e); }
   const t = csTpl(e.prod), old = csLink(e.id) || csAdopt(e);
   if (!t) return csGen(e);
   localStorage.setItem('cs_src:' + csKey(e.prod), src);
-  if (old && csSame(e, old, src)) return old.out ? null : old; /* نفس الصنف والمصدر والكمية: القيود اللي اتسجلت تفضل زي ما هي */
+  if (old && csSame(e, old, src, src2)) return old.out ? null : old; /* نفس الصنف والمصدر والكمية: القيود اللي اتسجلت تفضل زي ما هي */
   if (old && !old.out) await csGen({ ...e, deleted:true });
   if (src === 'out') { docSave('cl', 'cl:' + e.id, { sale:e.id, out:true }); return null; }
   const rd = csRawDef(src), loss = (t.loss != null && t.loss !== '') ? +t.loss || 0 : rd ? +rd.loss || 0 : 0;
-  docSave('cl', 'cl:' + e.id, { sale:e.id, raw:src, loss, man:true });
+  docSave('cl', 'cl:' + e.id, { sale:e.id, raw:src, loss, man:true, ...(src2 ? { p2:{ raw:src2.raw, q:src2.q, loss:src2.loss, opr:src2.op } } : {}) });
   return csGen(e, true);
 }
 /* ---------- المنتج التام: وصفات + عبوات + مخزن منتج تام ---------- */
@@ -4252,7 +4284,7 @@ function openSD(id) {
   $('#hs-pn').innerHTML = '<h2 style="margin:0 0 6px;font-size:18px">' + esc(e.prod) + '</h2><div class="note">' + esc(e.date) + (e.pa ? ' · ' + esc(e.pa) : '') + '</div>' +
     '<div class="kv"><span>المبيعات</span><span dir="ltr">' + esc(fmt0(e.amtC)) + '</span></div>' +
     (l.fg ? '<div class="kv"><span>العدد</span><span dir="ltr">' + esc(fmt0(l.units)) + '</span></div><div class="kv"><span>تكلفة المنتج التام</span><span dir="ltr">' + esc(fmt0(l.cost)) + '</span></div>' :
-      '<div class="kv"><span>صافي الكمية</span><span dir="ltr">' + esc(fmt(l.outQ)) + ' كجم</span></div><div class="kv"><span>الخام: ' + esc(l.raw) + ' (' + esc(fmt(l.rawQ)) + ' كجم بسعر ' + esc(fmt(l.avg)) + ')</span><span dir="ltr">' + esc(fmt0(l.cost)) + '</span></div><div class="kv"><span>نسبة الفاقد</span><span dir="ltr">' + esc(fmt(l.loss * 100)) + '%' + (l.man ? ' (معدّل)' : '') + '</span></div>' + (l.op ? '<div class="kv"><span>تشغيل</span><span dir="ltr">' + esc(fmt0(l.op)) + '</span></div>' : '')) +
+      '<div class="kv"><span>صافي الكمية</span><span dir="ltr">' + esc(fmt(l.outQ)) + ' كجم</span></div><div class="kv"><span>الخام: ' + esc(l.raw) + ' (' + esc(fmt(l.rawQ)) + ' كجم بسعر ' + esc(fmt(l.avg)) + ')</span><span dir="ltr">' + esc(fmt0(l.c1 != null ? l.c1 : l.cost)) + '</span></div><div class="kv"><span>نسبة الفاقد</span><span dir="ltr">' + esc(fmt(l.loss * 100)) + '%' + (l.man ? ' (معدّل)' : '') + '</span></div>' + ((l.o1 != null ? l.o1 : l.op) ? '<div class="kv"><span>تشغيل</span><span dir="ltr">' + esc(fmt0(l.o1 != null ? l.o1 : l.op)) + '</span></div>' : '') + (l.p2 ? '<div class="kv"><span>الخام التاني: ' + esc(l.p2.raw) + ' — ' + esc(fmt(l.p2.q)) + ' كجم من البيعة (' + esc(fmt(l.p2.rawQ)) + ' كجم خام بسعر ' + esc(fmt(l.p2.avg)) + ')</span><span dir="ltr">' + esc(fmt0(l.p2.cost)) + '</span></div><div class="kv"><span>فاقد الخام التاني</span><span dir="ltr">' + esc(fmt(l.p2.loss * 100)) + '%</span></div>' + (l.p2.op ? '<div class="kv"><span>تشغيل الخام التاني</span><span dir="ltr">' + esc(fmt0(l.p2.op)) + '</span></div>' : '') : '')) +
     '<div class="kv"><b>الربح</b><b dir="ltr" class="' + (pr < 0 ? 'neg' : '') + '">' + esc(fmt0(pr)) + ' (' + (e.amtC ? (pr / e.amtC * 100).toFixed(1) + '%' : '—') + ')</b></div>' +
     '<div class="actions">' + (!l.fg && canWrite() ? '<button class="btn" id="sd-chg">تغيير الخام / الفاقد</button>' : '') + '<button class="btn ghost" id="he-x">إغلاق</button></div>';
   $('#hsheet').classList.remove('hide');
@@ -4384,7 +4416,7 @@ function openAudit() {
   const st = csStart(), linked = csLinkedIds(), f0 = n => esc(fmt0(n));
   S.hs = { type:'audit' };
   const extra = live().filter(e => csIsCost(e) && e.date >= st && !linked.has(e.id)).sort((a, b) => a.date < b.date ? 1 : -1);
-  const sales = docsOf('cl').map(d => d.data).filter(l => !l.out && !l.fg && l.e1 && S.ent.get(l.sale) && !S.ent.get(l.sale).deleted).map(l => ({ l, e:S.ent.get(l.sale), prev:csPrevCalcs(S.ent.get(l.sale), l) })).sort((a, b) => a.e.date < b.e.date ? 1 : -1);
+  const sales = docsOf('cl').map(d => d.data).filter(l => !l.out && !l.fg && !l.p2 && l.e1 && S.ent.get(l.sale) && !S.ent.get(l.sale).deleted).map(l => ({ l, e:S.ent.get(l.sale), prev:csPrevCalcs(S.ent.get(l.sale), l) })).sort((a, b) => a.e.date < b.e.date ? 1 : -1);
   const dupT = [], dupR = [];
   for (const [list, key, out] of [[docsOf('cp'), d => csKey(d.data.prod), dupT], [docsOf('cr'), d => csKey(d.data.raw), dupR]]) { const m = new Map(); for (const d of list) { const k = key(d); (m.get(k) || m.set(k, []).get(k)).push(d); } for (const v of m.values()) if (v.length > 1) out.push(...v); }
   let h = '<h2 style="margin:0 0 6px;font-size:18px">مراجعة قيود التكاليف</h2><div class="note">مفيش حاجة هنا بتتغير لوحدها. كل زرار بيشتغل بضغطتك، والمحذوف بيفضل محفوظ في النظام.</div>';
@@ -5193,7 +5225,7 @@ function openForm(id) {
   fillPa(e && e.pa); fillPb(e && e.pb); fillProd(e && e.prod);
   $('#e-qty').value = e && e.qty ? e.qty : ''; $('#e-disc').value = e && e.disc ? +(e.disc * 100).toFixed(4) : '';
   $('#e-price').value = e && e.price ? e.price : ''; $('#e-amt').value = e ? (e.amtD || e.amtC) : '';
-  S.amtManual = !!e; calcAmt(); $('#e-src').innerHTML = ''; csSrcUpdate();
+  S.amtManual = !!e; calcAmt(); $('#e-src').innerHTML = ''; $('#e-src2').innerHTML = ''; $('#e-q2').value = ''; $('#e-l2').value = ''; $('#e-o2').value = ''; csSrcUpdate();
   for (const el of document.querySelectorAll('#v-form input,#v-form select,#v-form .pkb')) el.disabled = ro;
   $('#e-save').classList.toggle('hide', ro); $('#e-del').classList.toggle('hide', ro || !e); $('#e-again').classList.toggle('hide', ro); $('#e-copy').classList.toggle('hide', ro || !e); $('#e-counter').classList.toggle('hide', ro || !e || !(/^مبيعات/.test(e.cr || '') || e.dr === 'المشتريات'));
   pairUI(); go('form');
@@ -5204,7 +5236,7 @@ function entRead() {
   const srcOn = !$('#e-src-w').classList.contains('hide');
   return { v:{ date:$('#e-date').value, no:Math.round(num($('#e-no').value)), stmt:cl(comboVal('#e-stmt')),
     dr:$('#e-dr').value, cr:$('#e-cr').value, pa:cl(comboVal('#e-pa')), pb:cl(comboVal('#e-pb')), prod:cl(comboVal('#e-prod')),
-    qty:num($('#e-qty').value), disc:num($('#e-disc').value) / 100, price:num($('#e-price').value), amt:num($('#e-amt').value) }, srcOn, srcV:srcOn ? $('#e-src').value : null };
+    qty:num($('#e-qty').value), disc:num($('#e-disc').value) / 100, price:num($('#e-price').value), amt:num($('#e-amt').value) }, srcOn, srcV:srcOn ? $('#e-src').value : null, src2:srcOn && $('#e-src').value && $('#e-src').value !== 'out' && $('#e-src2').value ? { raw:$('#e-src2').value, q:num($('#e-q2').value), loss:num($('#e-l2').value) / 100, op:num($('#e-o2').value) } : null };
 }
 function entCheck(R) {
   const v = R.v;
@@ -5219,11 +5251,12 @@ function entCheck(R) {
   if (v.disc < 0 || v.disc >= 1) return 'الخصم نسبة مئوية بين 0 و 100 (مثلًا 2).';
   if (S.profile.role === 'accountant' && S.closed.has(v.date.slice(0, 7))) return 'الشهر ده مقفول.';
   if (R.srcOn && !R.srcV) return 'اختار مصدر البضاعة: من المخزون أو من بره.';
+  if (R.src2) { const s = R.src2; if (!(s.q > 0) || s.q >= v.qty) return 'كمية الخام التاني لازم تكون أكبر من صفر وأقل من إجمالي كمية البيعة.'; if (s.loss < 0 || s.loss + v.disc >= 1) return 'فاقد الخام التاني غلط (الفاقد مع الخصم لازم يكونوا أقل من 100%).'; if (s.op < 0) return 'التشغيل مش ممكن يكون بالسالب.'; }
   return '';
 }
 const entPast = (v, old) => v.date.slice(0, 7) < todayStr().slice(0, 7) && (!old || old.date !== v.date || old.dr !== v.dr || old.cr !== v.cr || Math.abs(old.amtD - v.amt) > 0.005);
 const PAST_MSG = 'القيد ده بتاريخ شهر سابق، يعني تقارير الشهر ده هتتغير. تكمل؟';
-async function entCommit(v, srcV, old) {
+async function entCommit(v, srcV, old, src2) {
   const maxNo = Math.max(0, ...live().map(x => x.no || 0));
   let no = v.no > 0 ? v.no : maxNo + 1;
   if (live().some(x => x.no === no && x.id !== (old && old.id))) { no = maxNo + 1; toast('الرقم كان مستخدم، اتغيّر لـ ' + no); }
@@ -5231,7 +5264,7 @@ async function entCommit(v, srcV, old) {
     { no, date:v.date, stmt:v.stmt, dr:v.dr, cr:v.cr, pa:v.pa, pb:v.pb, prod:v.prod, qty:v.qty, disc:v.disc, price:v.price,
       amtD:v.dr ? v.amt : 0, amtC:v.cr ? v.amt : 0, updated:Date.now(), dirty:true });
   S.ent.set(e.id, e); await entPut(e);
-  let cg = null; try { cg = await csApplySrc(e, srcV); } catch (x) { console.error(x); }
+  let cg = null; try { cg = await csApplySrc(e, srcV, src2 || null); } catch (x) { console.error(x); }
   return { e, cg };
 }
 async function saveEntry(again) {
@@ -5242,7 +5275,7 @@ async function saveEntry(again) {
   if (old && S.profile.role === 'accountant' && S.closed.has(old.date.slice(0, 7))) return void (err.textContent = 'الشهر ده مقفول.');
   if (entPast(v, old) && !confirm(PAST_MSG)) return;
   const au0 = auSnap();
-  const { e, cg } = await entCommit(v, R.srcV, old);
+  const { e, cg } = await entCommit(v, R.srcV, old, R.src2);
   S.month = e.date.slice(0, 7); toast('تم حفظ القيد' + (cg ? ' + تكلفة ' + fmt0(cg.cost + cg.op) : ''));
   setTimeout(() => auPost(au0, old ? 'القيد اتعدّل' : 'القيد اتحفظ', e.id), 80);
   if (again === true) { const from = S.from; openForm(null); S.from = from; fillFrom({ stmt:e.stmt, dr:e.dr, cr:e.cr, pa:'', pb:'', prod:'', qty:0, disc:0, price:0, amt:0 }); $('#e-date').value = e.date; S.amtManual = false; sync(); return; }
@@ -5362,7 +5395,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.55';
+const VER = '1.56';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
