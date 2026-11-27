@@ -578,7 +578,7 @@ body.shxf #shx-ch{order:8}
       <select id="e-pb" class="hide" data-ph="— بدون —" data-new="1" data-none="1"></select><button type="button" class="pkb" id="e-pb-b" data-for="#e-pb"></button></div>
       <label>المنتج</label>
       <select id="e-prod" class="hide" data-ph="— بدون —" data-new="1" data-none="1"></select><button type="button" class="pkb" id="e-prod-b" data-for="#e-prod"></button>
-      <div id="e-src-w" class="hide"><label for="e-src">مصدر البضاعة (للتكاليف)</label><select id="e-src"></select><label for="e-src2" style="margin-top:8px">قسّم على خام تاني (اختياري، والفاتورة تفضل بيعة واحدة)</label><select id="e-src2"></select><div id="e-s2f" class="hide"><div class="grid"><div><label for="e-q2">كمية الخام التاني (كجم من البيعة)</label><input id="e-q2" inputmode="decimal" dir="ltr" placeholder="0"></div><div><label for="e-l2">فاقده %</label><input id="e-l2" inputmode="decimal" dir="ltr" placeholder="0"></div></div><label for="e-o2">تشغيل الخام التاني (جنيه / كجم خام)</label><input id="e-o2" inputmode="decimal" dir="ltr" placeholder="0"><div class="note" id="e-s2n"></div></div></div>
+      <div id="e-src-w" class="hide"><label for="e-src">مصدر البضاعة (للتكاليف)</label><select id="e-src"></select><label for="e-src2" style="margin-top:8px">قسّم على خام تاني (اختياري، والفاتورة تفضل بيعة واحدة)</label><select id="e-src2"></select><div id="e-s2f" class="hide"><label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="e-rest" style="width:22px;height:22px;min-height:0;flex:none"><span>خلّص كل رصيد الخام الأول، والباقي من التاني (من غير ما أكتب الكمية)</span></label><div class="grid"><div><label for="e-q2">كمية الخام التاني (كجم من البيعة)</label><input id="e-q2" inputmode="decimal" dir="ltr" placeholder="0"></div><div><label for="e-l2">فاقده %</label><input id="e-l2" inputmode="decimal" dir="ltr" placeholder="0"></div></div><label for="e-o2">تشغيل الخام التاني (جنيه / كجم خام)</label><input id="e-o2" inputmode="decimal" dir="ltr" placeholder="0"><div class="note" id="e-s2n"></div></div></div>
       <div class="grid">
         <div><label for="e-qty">الكمية</label><input id="e-qty" inputmode="decimal" dir="ltr"></div>
         <div><label for="e-disc">الخصم %</label><input id="e-disc" inputmode="decimal" dir="ltr" placeholder="مثال: 2"></div>
@@ -3419,7 +3419,7 @@ async function csGen(sale, force) {
     const b1 = await put(mk({ dr:CS_COGS, cr:CS_RAW, prod:q2.nm, qty:q2.rawQ2, disc:q2.tot2, price:q2.fc2 / outQ2, amtD:q2.fc2, amtC:q2.fc2 })); let b2 = null;
     if (q2.op2 > 0) b2 = await put(mk({ dr:CS_COGS, cr:'المصروفات', pb:'تشغيل منتج', prod:q2.nm, qty:q2.rawQ2, disc:0, price:q2.opr2, amtD:q2.op2, amtC:q2.op2 }));
     lk.c1 = fc; lk.o1 = op; lk.cost = fc + q2.fc2; lk.op = op + q2.op2; lk.ex = [b1.id, ...(b2 ? [b2.id] : [])];
-    lk.p2 = { raw:q2.nm, q:+p2.q, loss:+p2.loss || 0, opr:q2.opr2, outQ:outQ2, rawQ:q2.rawQ2, avg:q2.fc2 / q2.rawQ2, cost:q2.fc2, op:q2.op2, e1:b1.id, e2:b2 ? b2.id : '' };
+    lk.p2 = { rest:!!p2.rest, raw:q2.nm, q:+p2.q, loss:+p2.loss || 0, opr:q2.opr2, outQ:outQ2, rawQ:q2.rawQ2, avg:q2.fc2 / q2.rawQ2, cost:q2.fc2, op:q2.op2, e1:b1.id, e2:b2 ? b2.id : '' };
   }
   docSave('cl', 'cl:' + sale.id, lk);
   return lk;
@@ -3439,23 +3439,24 @@ function csSrcUpdate() {
   const s2 = $('#e-src2'), first = !s2.options.length, cur2 = s2.value, want2 = cur2 || (first && lk && lk.p2 ? lk.p2.raw : '');
   s2.innerHTML = '<option value="">من خام واحد بس (من غير تقسيم)</option>' + names.filter(n => csKey(n) !== csKey($('#e-src').value)).map(n => '<option value="' + esc(n) + '">والباقي من: ' + esc(n) + '</option>').join('');
   s2.value = [...s2.options].some(o => o.value === want2) ? want2 : '';
-  if (first && lk && lk.p2 && s2.value) { $('#e-q2').value = +(+lk.p2.q).toFixed(4); $('#e-l2').value = +(lk.p2.loss * 100).toFixed(4); $('#e-o2').value = +(+lk.p2.opr || 0).toFixed(4); }
+  if (first && lk && lk.p2 && s2.value) { $('#e-rest').checked = !!lk.p2.rest; $('#e-q2').value = +(+lk.p2.q).toFixed(4); $('#e-l2').value = +(lk.p2.loss * 100).toFixed(4); $('#e-o2').value = +(+lk.p2.opr || 0).toFixed(4); }
   csSrc2Ui();
 }
 /* تقسيم تكلفة البيعة على خامين: الفاتورة بيعة واحدة، والتكلفة بتتوزع (كل خام بفاقده وتشغيله) */
 function csSrc2Ui(chg) {
   const s2 = $('#e-src2'), f = $('#e-s2f'); if (!s2 || !f) return; const on = !!s2.value && $('#e-src').value && $('#e-src').value !== 'out';
-  f.classList.toggle('hide', !on); if (!on) return;
+  f.classList.toggle('hide', !on); if (!on) { $('#e-rest').checked = false; $('#e-q2').disabled = false; return; }
+  const rest = $('#e-rest').checked; $('#e-q2').disabled = rest; if (rest) $('#e-q2').value = '';
   const t = csTpl(comboVal('#e-prod')), rd = csRawDef(s2.value);
   if (chg) { $('#e-l2').value = rd ? +(+rd.loss * 100).toFixed(4) : ''; $('#e-o2').value = t && +t.op ? +t.op : ''; }
-  const qty = num($('#e-qty').value), q2 = num($('#e-q2').value); $('#e-s2n').textContent = q2 > 0 && qty > 0 ? (q2 < qty ? 'الخام الأول: ' + fmt(qty - q2) + ' كجم، والخام التاني: ' + fmt(q2) + ' كجم (من إجمالي ' + fmt(qty) + ').' : 'كمية الخام التاني لازم تكون أقل من إجمالي كمية البيعة.') : 'اكتب كمية الجزء اللي طلع من الخام التاني، والباقي بيتحسب من الخام الأول.';
+  const qty = num($('#e-qty').value), q2 = num($('#e-q2').value); $('#e-s2n').textContent = rest ? 'الخام الأول هيتخلّص رصيده اللي في المخزن، والباقي من إجمالي الفاتورة بيتحسب على الخام التاني. الكمية بتتحسب وقت الحفظ.' : q2 > 0 && qty > 0 ? (q2 < qty ? 'الخام الأول: ' + fmt(qty - q2) + ' كجم، والخام التاني: ' + fmt(q2) + ' كجم (من إجمالي ' + fmt(qty) + ').' : 'كمية الخام التاني لازم تكون أقل من إجمالي كمية البيعة.') : 'اكتب كمية الجزء اللي طلع من الخام التاني، والباقي بيتحسب من الخام الأول.';
 }
-document.addEventListener('change', e => { if (e.target && e.target.id === 'e-src2') csSrc2Ui(true); else if (e.target && e.target.id === 'e-src') { csSrcUpdate(); } });
+document.addEventListener('change', e => { if (e.target && e.target.id === 'e-src2') csSrc2Ui(true); else if (e.target && e.target.id === 'e-rest') csSrc2Ui(); else if (e.target && e.target.id === 'e-src') { csSrcUpdate(); } });
 document.addEventListener('input', e => { if (e.target && (e.target.id === 'e-q2' || e.target.id === 'e-qty')) csSrc2Ui(); });
 function csSame(e, old, src, src2) {
   if (src === 'out') return !!old.out;
   if (old.out || old.fg || csKey(old.raw) !== csKey(src)) return false;
-  { const a = old.p2, b = src2; if (!!a !== !!b) return false; if (a && (csKey(a.raw) !== csKey(b.raw) || Math.abs((+a.q || 0) - b.q) > 1e-9 || Math.abs((+a.loss || 0) - b.loss) > 1e-9 || Math.abs((+a.opr || 0) - b.op) > 1e-9)) return false; }
+  { const a = old.p2, b = src2; if (!!a !== !!b) return false; if (a && (csKey(a.raw) !== csKey(b.raw) || !!a.rest !== !!b.rest || (!b.rest && Math.abs((+a.q || 0) - b.q) > 1e-9) || Math.abs((+a.loss || 0) - b.loss) > 1e-9 || Math.abs((+a.opr || 0) - b.op) > 1e-9)) return false; }
   const live1 = id => { const z = id && S.ent.get(id); return !!z && !z.deleted; };
   if (!live1(old.e1) || (old.op > 0 && !live1(old.e2))) return false;
   if (old.sig) return old.sig === csSig(e);
@@ -3471,6 +3472,16 @@ function csKeep(e, lk) { /* تعديل في السعر أو المبلغ أو ا
   if (lk.sig) return lk.sig === csSig(e);
   const z = S.ent.get(lk.e1); return z.date === e.date && csKey(z.prod) === csKey(lk.raw) && Math.abs((+lk.outQ || 0) - (+e.qty || 0) * (1 - (+e.disc || 0))) < 1e-6;
 }
+/* «خلّص رصيد الخام الأول»: كمية الجزء بتاع الخام الأول = اللي رصيده في المخزن يطلّعه بعد الفاقد، والباقي من الفاتورة على الخام التاني */
+function csRestSplit(e, src, src2) {
+  const t = csTpl(e.prod), disc = +e.disc || 0, qty = +e.qty || 0, rd = csRawDef(src);
+  const loss = (t.loss != null && t.loss !== '') ? +t.loss || 0 : rd ? +rd.loss || 0 : 0, tot = loss + disc;
+  const x = csStock(e.date).get(csKey(src)), SA = x && x.last > 0 ? x.q : 0;
+  if (!(SA > 0.01) || tot >= 1) return { src:src2.raw, src2:null, msg:'مفيش رصيد من الخام الأول، اتحسبت البيعة كلها على الخام التاني' };
+  const q1 = SA * (1 - tot) / (1 - disc);
+  if (q1 >= qty - 1e-9) return { src, src2:null, msg:'رصيد الخام الأول يكفي البيعة كلها، اتحسبت عليه لوحده' };
+  return { src, src2:{ ...src2, q:qty - q1 } };
+}
 async function csApplySrc(e, src, src2) {
   if (src == null) { const lk = csLink(e.id); if (csKeep(e, lk)) return lk.out ? null : lk; return csGen(e); }
   const t = csTpl(e.prod), old = csLink(e.id) || csAdopt(e);
@@ -3479,8 +3490,9 @@ async function csApplySrc(e, src, src2) {
   if (old && csSame(e, old, src, src2)) return old.out ? null : old; /* نفس الصنف والمصدر والكمية: القيود اللي اتسجلت تفضل زي ما هي */
   if (old && !old.out) await csGen({ ...e, deleted:true });
   if (src === 'out') { docSave('cl', 'cl:' + e.id, { sale:e.id, out:true }); return null; }
+  if (src2 && src2.rest) { const r = csRestSplit(e, src, src2); src = r.src; src2 = r.src2; if (r.msg) toast(r.msg); }
   const rd = csRawDef(src), loss = (t.loss != null && t.loss !== '') ? +t.loss || 0 : rd ? +rd.loss || 0 : 0;
-  docSave('cl', 'cl:' + e.id, { sale:e.id, raw:src, loss, man:true, ...(src2 ? { p2:{ raw:src2.raw, q:src2.q, loss:src2.loss, opr:src2.op } } : {}) });
+  docSave('cl', 'cl:' + e.id, { sale:e.id, raw:src, loss, man:true, ...(src2 ? { p2:{ raw:src2.raw, q:src2.q, loss:src2.loss, opr:src2.op, rest:!!src2.rest } } : {}) });
   return csGen(e, true);
 }
 /* ---------- المنتج التام: وصفات + عبوات + مخزن منتج تام ---------- */
@@ -5225,7 +5237,7 @@ function openForm(id) {
   fillPa(e && e.pa); fillPb(e && e.pb); fillProd(e && e.prod);
   $('#e-qty').value = e && e.qty ? e.qty : ''; $('#e-disc').value = e && e.disc ? +(e.disc * 100).toFixed(4) : '';
   $('#e-price').value = e && e.price ? e.price : ''; $('#e-amt').value = e ? (e.amtD || e.amtC) : '';
-  S.amtManual = !!e; calcAmt(); $('#e-src').innerHTML = ''; $('#e-src2').innerHTML = ''; $('#e-q2').value = ''; $('#e-l2').value = ''; $('#e-o2').value = ''; csSrcUpdate();
+  S.amtManual = !!e; calcAmt(); $('#e-src').innerHTML = ''; $('#e-src2').innerHTML = ''; $('#e-rest').checked = false; $('#e-q2').disabled = false; $('#e-q2').value = ''; $('#e-l2').value = ''; $('#e-o2').value = ''; csSrcUpdate();
   for (const el of document.querySelectorAll('#v-form input,#v-form select,#v-form .pkb')) el.disabled = ro;
   $('#e-save').classList.toggle('hide', ro); $('#e-del').classList.toggle('hide', ro || !e); $('#e-again').classList.toggle('hide', ro); $('#e-copy').classList.toggle('hide', ro || !e); $('#e-counter').classList.toggle('hide', ro || !e || !(/^مبيعات/.test(e.cr || '') || e.dr === 'المشتريات'));
   pairUI(); go('form');
@@ -5236,7 +5248,7 @@ function entRead() {
   const srcOn = !$('#e-src-w').classList.contains('hide');
   return { v:{ date:$('#e-date').value, no:Math.round(num($('#e-no').value)), stmt:cl(comboVal('#e-stmt')),
     dr:$('#e-dr').value, cr:$('#e-cr').value, pa:cl(comboVal('#e-pa')), pb:cl(comboVal('#e-pb')), prod:cl(comboVal('#e-prod')),
-    qty:num($('#e-qty').value), disc:num($('#e-disc').value) / 100, price:num($('#e-price').value), amt:num($('#e-amt').value) }, srcOn, srcV:srcOn ? $('#e-src').value : null, src2:srcOn && $('#e-src').value && $('#e-src').value !== 'out' && $('#e-src2').value ? { raw:$('#e-src2').value, q:num($('#e-q2').value), loss:num($('#e-l2').value) / 100, op:num($('#e-o2').value) } : null };
+    qty:num($('#e-qty').value), disc:num($('#e-disc').value) / 100, price:num($('#e-price').value), amt:num($('#e-amt').value) }, srcOn, srcV:srcOn ? $('#e-src').value : null, src2:srcOn && $('#e-src').value && $('#e-src').value !== 'out' && $('#e-src2').value ? { raw:$('#e-src2').value, rest:$('#e-rest').checked, q:$('#e-rest').checked ? 0 : num($('#e-q2').value), loss:num($('#e-l2').value) / 100, op:num($('#e-o2').value) } : null };
 }
 function entCheck(R) {
   const v = R.v;
@@ -5251,7 +5263,7 @@ function entCheck(R) {
   if (v.disc < 0 || v.disc >= 1) return 'الخصم نسبة مئوية بين 0 و 100 (مثلًا 2).';
   if (S.profile.role === 'accountant' && S.closed.has(v.date.slice(0, 7))) return 'الشهر ده مقفول.';
   if (R.srcOn && !R.srcV) return 'اختار مصدر البضاعة: من المخزون أو من بره.';
-  if (R.src2) { const s = R.src2; if (!(s.q > 0) || s.q >= v.qty) return 'كمية الخام التاني لازم تكون أكبر من صفر وأقل من إجمالي كمية البيعة.'; if (s.loss < 0 || s.loss + v.disc >= 1) return 'فاقد الخام التاني غلط (الفاقد مع الخصم لازم يكونوا أقل من 100%).'; if (s.op < 0) return 'التشغيل مش ممكن يكون بالسالب.'; }
+  if (R.src2) { const s = R.src2; if (!s.rest && (!(s.q > 0) || s.q >= v.qty)) return 'كمية الخام التاني لازم تكون أكبر من صفر وأقل من إجمالي كمية البيعة.'; if (s.loss < 0 || s.loss + v.disc >= 1) return 'فاقد الخام التاني غلط (الفاقد مع الخصم لازم يكونوا أقل من 100%).'; if (s.op < 0) return 'التشغيل مش ممكن يكون بالسالب.'; }
   return '';
 }
 const entPast = (v, old) => v.date.slice(0, 7) < todayStr().slice(0, 7) && (!old || old.date !== v.date || old.dr !== v.dr || old.cr !== v.cr || Math.abs(old.amtD - v.amt) > 0.005);
@@ -5395,7 +5407,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.56';
+const VER = '1.57';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
