@@ -3237,6 +3237,13 @@ function docSave(kind, id, data, del) {
 }
 
 /* ---------- payroll (المرتبات) ---------- */
+const isFri = d => new Date(dAt(d)).getUTCDay() === 5; /* الجمعة: أي ساعات شغل فيها بتتحسب كلها إضافي (والحضور والغياب بتسجله إنت زي أي يوم) */
+/* الراتب بتاع كل شهر: لو الموظف ليه سجل زيادات (sh) بنستخدم آخر راتب سرى لحد الشهر ده، وإلا الراتب الحالي */
+function hrSal(emp, M) {
+  const h = emp.sh; if (!Array.isArray(h) || !h.length) return +emp.salary || 0;
+  let v = null; for (const x of h.slice().sort((a, b) => a.from.localeCompare(b.from))) if (x.from <= M) v = +x.salary;
+  return v != null ? v : +h[0].salary || 0;
+}
 const hrEmps = () => docsOf('emp').map(d => ({ id:d.id, ...d.data })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 function monthsBetween(a, b) { const out = []; let m = a; while (m <= b && out.length < 120) { out.push(m); const y = +m.slice(0, 4), mo = +m.slice(5, 7); m = mo === 12 ? (y + 1) + '-01' : y + '-' + String(mo + 1).padStart(2, '0'); } return out; }
 /* الراتب بيتحسب بالأيام اللي اشتغلها (يوم حاضر = أجر يوم). الاعتيادي (p=2) يوم مدفوع. الحد الأقصى أيام الشهر للحساب (30) حتى لو اشتغل 31. */
@@ -3249,13 +3256,17 @@ const HR_ADD = /مكاف|حافز|علاو|بدل|اكرام|إكرام|اضاف
 function hrOther(e) { const o = S.docs.get('dedo:' + e.id); if (o && !o.deleted && o.data.m) return o.data.m; return HR_ADD.test(cl(e.stmt)) ? 'add' : 'ded'; }
 function hrMonth(emp, M) {
   const hd = S.docs.get('hm:' + emp.id + ':' + M); if (hd && !hd.deleted) return hrHist(emp, M, hd.data);
-  const D = +emp.days || 30, H = +emp.hours || 8, sal = +emp.salary || 0, daily = sal / D, hourly = daily / H;
+  const D = +emp.days || 30, H = +emp.hours || 8, sal = hrSal(emp, M), daily = sal / D, hourly = daily / H;
   const att = docsOf('att').filter(d => d.data.emp === emp.id && d.data.date.slice(0, 7) === M);
   const pres = att.filter(d => d.data.p === 1), lv = att.filter(d => d.data.p === 2);
   const ot = pres.reduce((a, d) => a + (+d.data.ot || 0), 0);
-  const paidDays = Math.min(D, pres.length + lv.length);
-  const t = todayStr(), tm = t.slice(0, 7), elapsed = M < tm ? D : M === tm ? Math.min(D, +t.slice(8, 10)) : 0;
-  const absent = Math.max(0, elapsed - paidDays), otVal = +emp.otMul > 0 ? hourly * ot * (+emp.otMul) : 0;
+  /* الشهر = D يوم مدفوع (30) حتى لو فبراير، واليوم 31 مش بيتحسب. الغياب = أي يوم (والجمعة زي أي يوم) مفيهوش حضور أو اعتيادي. الأيام قبل أول تسجيل حضور للموظف بتتحسب غياب */
+  const t = todayStr(), tm = t.slice(0, 7), nd = new Date(+M.slice(0, 4), +M.slice(5, 7), 0).getDate(), last = M < tm ? nd : M === tm ? +t.slice(8, 10) : 0;
+  const eAtt = docsOf('att').filter(d => d.data.emp === emp.id), firstAtt = eAtt.map(d => d.data.date).sort()[0] || '9999-99-99';
+  const okAll = new Set(eAtt.filter(d => d.data.p === 1 || d.data.p === 2).map(d => d.data.date));
+  let absent = 0; for (let k = 1; k <= Math.min(last, D); k++) { const ds = M + '-' + String(k).padStart(2, '0'); if (ds < firstAtt || !okAll.has(ds)) absent++; }
+  const paidDays = Math.max(0, Math.min(D, ((M < tm || last === nd) ? D : last) - absent));
+  const otVal = +emp.otMul > 0 ? hourly * ot * (+emp.otMul) : 0;
   let adv = 0, paid = 0, other = 0, oded = 0, oadd = 0; const advL = [], paidL = [], odL = [], oaL = [];
   for (const e of live()) {
     if (e.opening || e.dr !== 'المرتبات' || cl(e.pa) !== cl(emp.name) || !e.date.startsWith(M)) continue;
@@ -3289,7 +3300,7 @@ function hrPayroll() {
   const M = S.hrMonth, rows = hrRows(M);
   const N = (h, k, o) => Object.assign({ h, k, t:'n', z:1, sum:1 }, o);
   const cols = [{ h:'الاسم', k:r => r.name, t:'t' }, N('الراتب الأساسي', r => r.sal), N('أيام الحضور', r => r.present, { raw:1, sum:0 }), N('اعتيادي', r => r.leave, { raw:1, sum:0 }), N('غياب', r => r.absent, { raw:1, sum:0 }), N('ساعات الإضافي', r => r.ot, { sum:0 }),
-    N('مستحق الأيام', r => r.earned), N('قيمة الإضافي', r => r.otVal), N('إجمالي المستحق', r => r.due), N('السلف', r => r.adv), N('خصم', r => r.ded), N('قيود أخرى (شحن رصيد..)', r => r.oded), N('إجمالي المستقطع', r => r.totalDed),
+    N('مستحق الأيام', r => r.earned), N('قيمة الإضافي', r => r.otVal), N('مكافآت وإضافات (من القيود)', r => r.oadd), N('إجمالي المستحق', r => r.due), N('السلف', r => r.adv), N('خصم', r => r.ded), N('قيود أخرى (شحن رصيد..)', r => r.oded), N('إجمالي المستقطع', r => r.totalDed),
     N('صافي المستحق', r => r.net, { neg:1 }), N('المستلم', r => r.paid), N('الباقي (له/عليه)', r => r.rem, { neg:1 }), N('الرصيد التراكمي', r => r.cum, { neg:1 })];
   const fr = gridRows('hr', cols, rows);
   $('#hr-count').innerHTML = (M === tm ? 'المستحق بيزيد مع كل يوم حضور بتسجله. ' : '') + 'السلف والمستلم بيتسحبوا من قيود المرتبات (سلفة / دفع راتب). اضغط على الموظف للتفاصيل والخصم.' + filterNote('hr');
@@ -3306,12 +3317,12 @@ function hrAttendance() {
   $('#hr-all').classList.toggle('hide', !canWrite());
   if (!S.hrDate) S.hrDate = todayStr(); $('#hr-date').value = S.hrDate;
   const D = S.hrDate, emps = hrEmps().filter(e => e.active !== false && (e.start || D.slice(0, 7)) <= D.slice(0, 7));
-  $('#hr-att').innerHTML = emps.length ? emps.map(e => {
+  $('#hr-att').innerHTML = (isFri(D) ? '<div class="note" style="padding:8px 14px">النهاردة جمعة: أي ساعات شغل فيها بتتحسب كلها إضافي.</div>' : '') + (emps.length ? emps.map(e => {
     const d = S.docs.get('att:' + e.id + ':' + D), x = d && !d.deleted ? d.data : null, p = x ? x.p : null;
     return '<div class="hrow" data-e="' + e.id + '"><div class="n">' + esc(e.name) + '</div><div class="chips"><button class="chip p' + (p === 1 ? ' on' : '') + '" data-v="1">حاضر</button><button class="chip p' + (p === 2 ? ' on' : '') + '" data-v="2">اعتيادي</button><button class="chip a' + (p === 0 ? ' on' : '') + '" data-v="0">غائب</button></div>' +
       (p === 1 ? '<div class="tm"><div><label>من</label><input type="time" class="tin" value="' + esc((x && x.in) || '') + '"></div><div><label>إلى</label><input type="time" class="tout" value="' + esc((x && x.out) || '') + '"></div>' +
         '<div><label>إضافي (ساعات، السالب = نقص)</label><input class="tot" inputmode="decimal" dir="ltr" value="' + (x && x.ot ? x.ot : '') + '"></div></div>' : '') + '</div>';
-  }).join('') : '<div class="empty">ضيف الموظفين الأول من تبويب «الموظفين».</div>';
+  }).join('') : '<div class="empty">ضيف الموظفين الأول من تبويب «الموظفين».</div>');
 }
 function hrSetAtt(eid, patch) {
   const D = S.hrDate, id = 'att:' + eid + ':' + D, old = S.docs.get(id), cur = old && !old.deleted ? old.data : { emp:eid, date:D };
@@ -4578,7 +4589,7 @@ function openSlip(eid) {
     '<div class="kv"><span>السلف</span><span dir="ltr">-' + esc(fmt(r.adv)) + '</span></div>' +
     (r.ded ? '<div class="kv"><span>خصم إضافي</span><span dir="ltr">-' + esc(fmt(r.ded)) + '</span></div>' : '') +
     (r.oded ? '<div class="kv"><span>قيود أخرى عليه (شحن رصيد وخلافه)</span><span dir="ltr">-' + esc(fmt(r.oded)) + '</span></div>' : '') +
-    (r.oadd ? '<div class="kv"><span>إضافات من القيود</span><span dir="ltr">+' + esc(fmt(r.oadd)) + '</span></div>' : '') +
+    (r.oadd ? '<div class="kv"><span>مكافآت وإضافات من القيود</span><span dir="ltr">+' + esc(fmt(r.oadd)) + '</span></div>' : '') +
     '<div class="kv"><b>صافي المستحق</b><b dir="ltr">' + esc(fmt(r.net)) + '</b></div><div class="kv"><span>المستلم</span><span dir="ltr">' + esc(fmt(r.paid)) + '</span></div><div class="kv"><b>الباقي (له/عليه)</b><b dir="ltr">' + esc(fmt(r.rem)) + '</b></div>' +
     '<div class="kv"><b>الرصيد التراكمي</b><b dir="ltr">' + esc(fmt(r.cum)) + '</b></div>' + L(r.advL, 'السلف من القيود') + L(r.paidL, 'المرتب المدفوع من القيود') + hrOtherL(r) +
     '<label for="hd-amt">خصم إضافي (جزاء وخلافه)</label><input id="hd-amt" inputmode="decimal" dir="ltr" value="' + (r.ded || '') + '"><label for="hd-note">ملاحظة</label><input id="hd-note" value="' + esc(r.note) + '">' +
@@ -4590,10 +4601,10 @@ function slipHTML(r) {
   const R = (l, v, b) => '<tr' + (b ? ' class="b"' : '') + '><td>' + l + '</td><td dir="ltr">' + v + '</td></tr>';
   const L = (a, t, sg) => a && a.length ? '<h4>' + t + '</h4><table class="sl">' + a.map(e => '<tr><td>' + esc(e.date) + ' · ' + esc(e.stmt) + '</td><td dir="ltr">' + (sg || '') + esc(fmt(e.amtD)) + '</td></tr>').join('') + '</table>' : '';
   return '<div class="slip"><div class="sh"><img src="logo.png" alt=""><div><b>Vegan food</b><div>كشف مرتب - شهر ' + esc(r.M) + '</div></div></div><h3>' + esc(r.name) + '</h3><table class="sl">' +
-    R('الراتب الأساسي', esc(fmt(r.sal))) + R('الأيام: حضور ' + r.present + ' · اعتيادي ' + r.leave + ' · غياب ' + r.absent, esc(fmt(r.earned))) + (r.otVal ? R('الإضافي (' + esc(fmt(r.ot)) + ' ساعة)', esc(fmt(r.otVal))) : '') + (r.oadd ? R('إضافات', esc(fmt(r.oadd))) : '') +
+    R('الراتب الأساسي', esc(fmt(r.sal))) + R('الأيام: حضور ' + r.present + ' · اعتيادي ' + r.leave + ' · غياب ' + r.absent, esc(fmt(r.earned))) + (r.otVal ? R('الإضافي (' + esc(fmt(r.ot)) + ' ساعة)', esc(fmt(r.otVal))) : '') + (r.oadd ? R('مكافآت وإضافات', esc(fmt(r.oadd))) : '') +
     R('إجمالي المستحق', esc(fmt(r.due)), 1) + R('السلف', '-' + esc(fmt(r.adv))) + (r.ded ? R('خصم إضافي' + (r.note ? ' (' + esc(r.note) + ')' : ''), '-' + esc(fmt(r.ded))) : '') + (r.oded ? R('شحن رصيد وقيود أخرى', '-' + esc(fmt(r.oded))) : '') +
     R('صافي المستحق', esc(fmt(r.net)), 1) + R('المستلم', esc(fmt(r.paid))) + R('الباقي (له/عليه)', esc(fmt(r.rem)), 1) + R('الرصيد التراكمي', esc(fmt(r.cum)), 1) + '</table>' +
-    L(r.advL, 'السلف', '-') + L(r.odL, 'شحن رصيد وقيود أخرى (خصم)', '-') + L(r.oaL, 'إضافات', '+') + L(r.paidL, 'المرتب المدفوع') + '<div class="sg">توقيع الموظف: ..............................</div></div>';
+    L(r.advL, 'السلف', '-') + L(r.odL, 'شحن رصيد وقيود أخرى (خصم)', '-') + L(r.oaL, 'مكافآت وإضافات', '+') + L(r.paidL, 'المرتب المدفوع') + '<div class="sg">توقيع الموظف: ..............................</div></div>';
 }
 function printSlips(eids) {
   const rs = hrRows(S.hrMonth).filter(x => eids.includes(x.emp.id)); if (!rs.length) return;
@@ -4614,9 +4625,18 @@ function hsClick(e) {
     if (!name || !(sal > 0)) { $('#he-err').textContent = 'اكتب الاسم والراتب.'; return; }
     const id = S.hs.id || 'emp:' + uid8(), prev = S.hs.id && S.docs.get(S.hs.id) ? cl(S.docs.get(S.hs.id).data.name) : '';
     const data = { name, salary:sal, days:num(g('#he-days')) || 30, hours:num(g('#he-hours')) || 8, otMul:num(g('#he-ot')), start:g('#he-start') || todayStr().slice(0, 7), opening:num(g('#he-open')), active:$('#he-act').checked };
+    const pe = S.hs.id && S.docs.get(S.hs.id) ? S.docs.get(S.hs.id).data : null; if (pe && pe.sh) data.sh = pe.sh;
     const fin = () => { docSave('emp', id, data); closeHS(); renderHR(); toast('تم الحفظ'); };
-    if (prev && prev !== name) { renRun('المرتبات', prev, name, true).then(ok => { if (ok) fin(); }); return; }
-    fin(); return;
+    (async () => {
+      if (prev && prev !== name && !(await renRun('المرتبات', prev, name, true))) return;
+      if (pe && (+pe.salary || 0) !== sal) {
+        const m = await askText('الراتب الجديد ' + fmt(sal) + ' يسري من أنهي شهر؟ اكتب الشهر بالشكل ده 2026-12 (الأشهر اللي قبله بتفضل بالراتب القديم)', { def:todayStr().slice(0, 7) });
+        if (m === null) return; const mm = cl(m);
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mm)) { toast('اكتب الشهر زي 2026-12'); return; }
+        data.sh = [...(pe.sh && pe.sh.length ? pe.sh : [{ from:'1970-01', salary:+pe.salary || 0 }]).filter(x => x.from < mm), { from:mm, salary:sal }];
+      }
+      fin();
+    })(); return;
   }
   if (e.target.closest('#he-del')) {
     if (!confirm('تحذف الموظف ده؟ (الحضور القديم هيفضل محفوظ)')) return;
@@ -5501,7 +5521,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.60';
+const VER = '1.64';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
@@ -6088,7 +6108,7 @@ async function init() {
     if (old && !old.deleted && old.data.p === v) docSave('att', old.id, old.data, true); else hrSetAtt(eid, { p:v, ...(v !== 1 ? { in:'', out:'', ot:0 } : {}) }); hrAttendance(); };
   $('#hr-att').onchange = e => { if (!canWrite()) return; const row = e.target.closest('.hrow'); if (!row) return; const eid = row.dataset.e, emp = S.docs.get(eid).data;
     if (e.target.classList.contains('tot')) hrSetAtt(eid, { ot:num(e.target.value) });
-    else if (e.target.classList.contains('tin') || e.target.classList.contains('tout')) { const a = row.querySelector('.tin').value, b = row.querySelector('.tout').value; hrSetAtt(eid, { in:a, out:b, ot:otHours(a, b, +emp.hours || 8) }); hrAttendance(); } };
+    else if (e.target.classList.contains('tin') || e.target.classList.contains('tout')) { const a = row.querySelector('.tin').value, b = row.querySelector('.tout').value; hrSetAtt(eid, { in:a, out:b, ot:otHours(a, b, isFri(S.hrDate) ? 0 : (+emp.hours || 8)) }); hrAttendance(); } };
   $('#hsheet').onclick = hsClick;
   $('#hs-pn').addEventListener('change', e => { if (e.target.id === 'plx-g' && S.hs && S.hs.type === 'plx') { S.plxSec = plSecVal('#plx-sec', '#plx-new'); S.plxG = e.target.value; openPLX(); } });
   $('#db-back').onclick = back; $('#db-month').onchange = e => { S.dbMonth = e.target.value; renderDB(); }; $('#db-t1').onclick = () => { S.dbTab = ''; renderDB(); }; $('#db-t2').onclick = () => { S.dbTab = 'ex'; renderDB(); };
