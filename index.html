@@ -3300,7 +3300,7 @@ function hrPayroll() {
 function otHours(tin, tout, H) {
   if (!tin || !tout) return 0;
   const a = +tin.slice(0, 2) * 60 + +tin.slice(3, 5), b = +tout.slice(0, 2) * 60 + +tout.slice(3, 5);
-  return Math.max(0, +(((b - a + 1440) % 1440) / 60 - H).toFixed(2));
+  const span = ((b - a + 1440) % 1440) / 60; return span === 0 ? 0 : +(span - H).toFixed(2); /* السالب = نقص عن ساعات الشيفت */
 }
 function hrAttendance() {
   $('#hr-all').classList.toggle('hide', !canWrite());
@@ -3310,7 +3310,7 @@ function hrAttendance() {
     const d = S.docs.get('att:' + e.id + ':' + D), x = d && !d.deleted ? d.data : null, p = x ? x.p : null;
     return '<div class="hrow" data-e="' + e.id + '"><div class="n">' + esc(e.name) + '</div><div class="chips"><button class="chip p' + (p === 1 ? ' on' : '') + '" data-v="1">حاضر</button><button class="chip p' + (p === 2 ? ' on' : '') + '" data-v="2">اعتيادي</button><button class="chip a' + (p === 0 ? ' on' : '') + '" data-v="0">غائب</button></div>' +
       (p === 1 ? '<div class="tm"><div><label>من</label><input type="time" class="tin" value="' + esc((x && x.in) || '') + '"></div><div><label>إلى</label><input type="time" class="tout" value="' + esc((x && x.out) || '') + '"></div>' +
-        '<div><label>إضافي (ساعات)</label><input class="tot" inputmode="decimal" dir="ltr" value="' + (x && x.ot ? x.ot : '') + '"></div></div>' : '') + '</div>';
+        '<div><label>إضافي (ساعات، السالب = نقص)</label><input class="tot" inputmode="decimal" dir="ltr" value="' + (x && x.ot ? x.ot : '') + '"></div></div>' : '') + '</div>';
   }).join('') : '<div class="empty">ضيف الموظفين الأول من تبويب «الموظفين».</div>';
 }
 function hrSetAtt(eid, patch) {
@@ -5501,7 +5501,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.58';
+const VER = '1.60';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
