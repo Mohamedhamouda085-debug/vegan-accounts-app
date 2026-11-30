@@ -5529,7 +5529,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.65';
+const VER = '1.66';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
@@ -6221,7 +6221,7 @@ init();
 <style>
 #mt-list button{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;margin:8px 0;border:1px solid #e3e8e5;border-radius:14px;background:#fff;font:inherit;text-align:right}
 #mt-list .ic{width:42px;height:42px;border-radius:12px;background:#0E7C86;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
-#mt-list small{display:block;color:#777;font-size:12px;margin-top:2px}
+#mt-list .rw{display:flex;gap:6px;align-items:center}#mt-list .rw button:first-child{flex:1}#mt-list button.x{width:auto;flex:none;padding:12px 14px;justify-content:center}#mt-list small{display:block;color:#777;font-size:12px;margin-top:2px}
 #stm-tb tr.mtg td{background:#DDF3E4!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}#stm-tb tr.mty td{background:#FFF3C4!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #mt-pn{margin:10px 14px;padding:10px 14px;border:1px solid #e3e8e5;border-radius:14px;background:#fff}#mt-pn .mtb{padding:6px 10px;border-radius:9px;border:1px solid #cfd8d3;background:#f2f6f4;font:inherit;font-size:13px}
 #mt-pn .mtw{color:#B3261E;font-size:13px;margin-top:4px}#mt-pn .mts{font-size:12px;color:#777}#mt-pn .dr{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;font-size:13px}
@@ -6315,7 +6315,7 @@ window.mtStm = function () {
   document.querySelectorAll('#stm-tb tbody tr[data-id]').forEach(tr => { const id = tr.dataset.id; tr.classList.toggle('mtg', iv.has(id)); tr.classList.toggle('mty', !iv.has(id) && nt.has(id)); });
   const w = []; for (const d of docs(c)) for (const l of d.data.lines) if (l.st !== 'ok') w.push(tn(d.data.type) + ' ' + esc(d.data.no) + ': ' + fmt(l.q) + ' كجم ' + esc(l.p) + (l.st === 'amb' ? ' — أكتر من احتمال فما اتلونتش' : ' — مفيش نقلات عندك بالكمية دي'));
   const ds = docs(c), line = (ic, t, a) => '<div class="dr"><span>' + ic + ' ' + t + '</span><span dir="ltr">' + a.length + ' نقلة · ' + fmt(sum(a, kg)) + ' كجم · ' + fmt(sum(a, e => e.amtD || 0)) + '</span></div>';
-  pn.innerHTML = line('🟩', 'في فاتورة', g) + line('🟨', 'في إشعار فقط', y) + line('⬜', 'لسه ما اتحاسبش', n)
+  pn.innerHTML = (ds.length ? line('🟩', 'في فاتورة', g) + line('🟨', 'في إشعار فقط', y) + line('⬜', 'مش في أي مستند مرفوع', n) : '<div class="mts">لسه ما اترفعش مستندات. ارفع أول فاتورة أو إشعار وهتتلوّن النقلات اللي فيه.</div>')
     + '<div class="dr"><span>من تاريخ</span><input type="date" id="mt-from" value="' + MT.from + '" style="width:auto"></div>'
     + '<div class="dr"><span>ارفع فاتورة أو إشعار</span><input type="file" id="mt-file" accept="application/pdf,image/*" multiple style="max-width:55%"></div>'
     + (MT.busy ? '<div class="mts">' + esc(MT.busy) + '</div>' : '') + w.map(x => '<div class="mtw">⚠️ ' + x + '</div>').join('')
@@ -6324,10 +6324,16 @@ window.mtStm = function () {
 };
 window.renderMT = function () {
   const b = $('#mt-body'); if (!b) return; S.mtOn = false;
-  const cs = names('العملاء').filter(c => sales(c).length);
-  b.innerHTML = '<div id="mt-list" style="padding:6px 14px">' + (cs.map(c => { const iv = links(c, 'invoice'), nt = links(c, 'notice'), E = sales(c).filter(e => e.date >= MT.from), n = E.filter(e => !iv.has(e.id) && !nt.has(e.id)).length; return '<button data-c="' + esc(c) + '"><span class="ic">' + esc(c.trim().slice(0, 1)) + '</span><span><b>' + esc(c) + '</b><small>' + (n ? n + ' نقلة لسه ما اتحاسبش' : 'مفيش نقلات متبقية') + '</small></span></button>'; }).join('') || '<p>مفيش عملاء عليهم مبيعات.</p>') + '</div>';
+  const L = mtList(), rest = names('العملاء').filter(c => sales(c).length && !L.includes(c));
+  b.innerHTML = '<div id="mt-list" style="padding:6px 14px">' + (L.map(c => { const ds = docs(c), iv = links(c, 'invoice'), nt = links(c, 'notice'), n = sales(c).filter(e => e.date >= MT.from && !iv.has(e.id) && !nt.has(e.id)).length; return '<div class="rw"><button data-c="' + esc(c) + '"><span class="ic">' + esc(c.trim().slice(0, 1)) + '</span><span><b>' + esc(c) + '</b><small>' + (ds.length ? ds.length + ' مستند · ' + n + ' نقلة مش في أي مستند (من ' + MT.from + ')' : 'لسه ما اترفعش مستندات') + '</small></span></button><button class="x" data-rm="' + esc(c) + '" aria-label="شيل">✕</button></div>'; }).join('') || '<p>مفيش عملاء لسه. ضيف العميل اللي عايز تطابق مستنداته.</p>') + '<label>إضافة عميل</label><select id="mt-add"><option value="">اختار العميل…</option>' + rest.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('') + '</select></div>';
 };
-const mt = $('#v-mt'); mt.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; S.acc = 'العملاء'; S.mtOn = true; S.expGroup = null; openStm(b.dataset.c); });
+const mtList = () => { const d = S.docs.get('mtc:list'); return d && !d.deleted && d.data.names ? d.data.names : []; };
+const mt = $('#v-mt');
+mt.addEventListener('click', e => {
+  const r = e.target.closest('[data-rm]'); if (r) { if (confirm('تشيل ' + r.dataset.rm + ' من القايمة؟ المستندات اللي اترفعت له هتفضل محفوظة.')) { docSave('mtc', 'mtc:list', { names:mtList().filter(x => x !== r.dataset.rm) }); renderMT(); } return; }
+  const b = e.target.closest('[data-c]'); if (!b) return; S.acc = 'العملاء'; S.mtOn = true; S.expGroup = null; openStm(b.dataset.c);
+});
+mt.addEventListener('change', e => { if (e.target.id === 'mt-add' && e.target.value) { docSave('mtc', 'mtc:list', { names:[...mtList(), e.target.value] }); renderMT(); } });
 $('#mt-back').onclick = () => (typeof back === 'function' ? back() : go('home'));
 const st = $('#v-stm');
 st.addEventListener('change', e => {
