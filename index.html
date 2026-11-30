@@ -5535,7 +5535,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.67';
+const VER = '1.68';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
@@ -6313,13 +6313,13 @@ function refresh(c) {
 const sum = (a, f) => a.reduce((x, e) => x + f(e), 0);
 /* بيتنده من renderStm: بيلوّن صفوف كشف العميل نفسه ويحط لوحة الرفع فوقه */
 window.mtStm = function () {
-  let pn = $('#mt-pn'); const c = MT.cust; refresh(c);
+  let pn = $('#mt-pn'); const c = MT.cust;
   if (!pn) { pn = document.createElement('div'); pn.id = 'mt-pn'; $('#mts-tb').closest('.tbw').before(pn); }
-  const iv = links(c, 'invoice'), nt = links(c, 'notice'), E = sales(c).filter(e => e.date >= MT.from), g = E.filter(e => iv.has(e.id)), y = E.filter(e => !iv.has(e.id) && nt.has(e.id)), n = E.filter(e => !iv.has(e.id) && !nt.has(e.id));
+  const iv = links(c, 'invoice'), nt = links(c, 'notice'), V = MT.vis || [], E = V.filter(e => e.date >= MT.from), pre = V.filter(e => e.date < MT.from && !iv.has(e.id) && !nt.has(e.id)), g = E.filter(e => iv.has(e.id)), y = E.filter(e => !iv.has(e.id) && nt.has(e.id)), n = E.filter(e => !iv.has(e.id) && !nt.has(e.id));
   document.querySelectorAll('#mts-tb tbody tr[data-id]').forEach(tr => { const id = tr.dataset.id; tr.classList.toggle('mtg', iv.has(id)); tr.classList.toggle('mty', !iv.has(id) && nt.has(id)); });
   const w = []; for (const d of docs(c)) for (const l of d.data.lines) if (l.st !== 'ok') w.push(tn(d.data.type) + ' ' + esc(d.data.no) + ': ' + fmt(l.q) + ' كجم ' + esc(l.p) + (l.st === 'amb' ? ' — أكتر من احتمال فما اتلونتش' : ' — مفيش نقلات عندك بالكمية دي'));
   const ds = docs(c), line = (ic, t, a) => '<div class="dr"><span>' + ic + ' ' + t + '</span><span dir="ltr">' + a.length + ' نقلة · ' + fmt(sum(a, kg)) + ' كجم · ' + fmt(sum(a, e => e.amtD || 0)) + '</span></div>';
-  pn.innerHTML = (ds.length ? line('🟩', 'في فاتورة', g) + line('🟨', 'في إشعار فقط', y) + line('⬜', 'مش في أي مستند مرفوع', n) : '<div class="mts">لسه ما اترفعش مستندات. ارفع أول فاتورة أو إشعار وهتتلوّن النقلات اللي فيه.</div>')
+  pn.innerHTML = (ds.length ? '<div class="mts">الأرقام دي للصفوف المعروضة حسب الفلتر والشهر</div>' + line('🟩', 'في فاتورة', g) + line('🟨', 'في إشعار فقط', y) + line('⬜', 'مش في أي مستند مرفوع', n) + (pre.length ? line('⬛', 'قبل تاريخ المطابقة', pre) : '') : '<div class="mts">لسه ما اترفعش مستندات. ارفع أول فاتورة أو إشعار وهتتلوّن النقلات اللي فيه.</div>')
     + '<div class="dr"><span>من تاريخ</span><input type="date" id="mt-from" value="' + MT.from + '" style="width:auto"></div>'
     + '<div class="dr"><span>ارفع فاتورة أو إشعار</span><input type="file" id="mt-file" accept="application/pdf,image/*" multiple style="max-width:55%"></div>'
     + (MT.busy ? '<div class="mts">' + esc(MT.busy) + '</div>' : '') + w.map(x => '<div class="mtw">⚠️ ' + x + '</div>').join('')
@@ -6339,13 +6339,16 @@ mt.addEventListener('click', e => {
 });
 mt.addEventListener('change', e => { if (e.target.id === 'mt-add' && e.target.value) { docSave('mtc', 'mtc:list', { names:[...mtList(), e.target.value] }); renderMT(); } });
 window.mtsRender = function () {
-  const A = 'العملاء', c = MT.cust, cols = spec(A), mv = movements(A, c), id = 'mm:' + c, months = [...new Set(mv.map(m => m.e.date.slice(0, 7)))].sort();
+  const A = 'العملاء', c = MT.cust; refresh(c);
+  const iv = links(c, 'invoice'), nt = links(c, 'notice'), isS = e => e.dr === 'العملاء' && /^مبيعات/.test(e.cr || '') && e.qty > 0 && cl(e.pa) === c;
+  const stl = e => !isS(e) ? '' : iv.has(e.id) ? '🟩 في فاتورة' : nt.has(e.id) ? '🟨 في إشعار' : e.date < MT.from ? '⬛ قبل المطابقة' : '⬜ مش في مستند', dn = e => { const d = iv.get(e.id) || nt.get(e.id); return d ? tn(d.data.type) + ' ' + d.data.no : ''; };
+  const cols = spec(A).concat([{ h:'الحالة', k:m => stl(m.e), t:'t' }, { h:'المستند', k:m => dn(m.e), t:'t' }]), mv = movements(A, c), id = 'mm:' + c, months = [...new Set(mv.map(m => m.e.date.slice(0, 7)))].sort();
   if (MT.month == null || (MT.month !== '*' && !months.includes(MT.month))) MT.month = '*';
   const sel = $('#mts-month'); sel.innerHTML = '<option value="*">كل الشهور</option>' + months.slice().reverse().map(m => '<option value="' + m + '">' + m + '</option>').join(''); sel.value = MT.month;
   const rows = MT.month === '*' ? mv : mv.filter(m => m.e.date.startsWith(MT.month)), fr = gridRows(id, cols, rows), ttl = accT(A) + ' / ' + c;
-  $('#mts-title').textContent = 'مطابقة: ' + c; $('#ph-t').textContent = 'تحليل ' + ttl + (MT.month === '*' ? '' : ' - شهر ' + MT.month);
-  const d = rows.reduce((a, m) => a + m.d, 0), cc = rows.reduce((a, m) => a + m.c, 0), n = mv.length ? mv[mv.length - 1].run : 0, cap = capOf(CAP);
-  $('#mts-tot').innerHTML = '<div><small>مدين</small><b dir="ltr">' + fmt(d) + '</b></div><div><small>دائن</small><b dir="ltr">' + fmt(cc) + '</b></div><div><small>الرصيد (' + balTxt(n) + ')</small><b dir="ltr">' + fmt(Math.abs(n)) + '</b></div>';
+  MT.vis = fr.map(m => m.e).filter(isS); $('#mts-title').textContent = 'مطابقة: ' + c; $('#ph-t').textContent = 'تحليل ' + ttl + (MT.month === '*' ? '' : ' - شهر ' + MT.month);
+  const d = fr.reduce((a, m) => a + m.d, 0), cc = fr.reduce((a, m) => a + m.c, 0), n = d - cc, cap = capOf(CAP);
+  $('#mts-tot').innerHTML = '<div><small>مدين</small><b dir="ltr">' + fmt(d) + '</b></div><div><small>دائن</small><b dir="ltr">' + fmt(cc) + '</b></div><div><small>الصافي (' + balTxt(n) + ')</small><b dir="ltr">' + fmt(Math.abs(n)) + '</b></div>';
   $('#mts-tb').innerHTML = gridHTML(id, fr, cap, m => m.e.id);
   $('#mts-note').innerHTML = !fr.length ? 'مفيش حركات.' : (fr.length > cap ? 'معروض أول ' + cap + ' حركة من ' + fr.length + '. اختار شهر أو استخدم الفلتر لتقليل العدد.' : fr.length + ' حركة') + filterNote(id);
   mtStm(); requestAnimationFrame(fitGrids);
