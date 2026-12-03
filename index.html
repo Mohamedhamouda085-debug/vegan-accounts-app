@@ -429,8 +429,8 @@ body.shxf #shx-ch{order:8}
       <div class="sub"><button id="stm-back" aria-label="رجوع"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><b id="stm-title"></b><button id="stm-ren" class="hide" type="button" aria-label="تعديل الاسم" style="width:auto;padding:0 10px;font-weight:700;font-size:13px">تعديل الاسم</button><button id="stm-pdf" aria-label="PDF" style="width:auto;padding:0 14px;font-weight:700">PDF</button></div>
       <div class="tot" id="stm-tot"></div>
       <div class="mrow"><select id="stm-month" aria-label="الشهر"></select></div>
-      <div class="tbw"><table class="tb" id="stm-tb"></table></div>
       <div class="note" id="stm-note" style="padding:8px 14px"></div>
+      <div class="tbw"><table class="tb" id="stm-tb"></table></div>
     </section>
 
     <section id="v-tb" class="hide">
@@ -2453,16 +2453,18 @@ function disp(c, r) {
   if (c.t === 'n') return c.raw ? (v || v === 0 ? String(v) : '') : c.z && !v ? '' : c.pct ? (v ? +(v * 100).toFixed(2) + '%' : '') : fmt(v);
   return v == null ? '' : String(v);
 }
-function gridHTML(id, fr, cap, rid) {
+function gridHTML(id, fr, cap, rid, tail, allKey) {
   const st = gst(id), cols = st.cols, sc = c => (c.s ? ' sc' : '');
   if (!fr.length) return '';
+  const over = fr.length > cap, newest = over && tail && !st.sort, shown = over ? (newest ? fr.slice(-cap) : fr.slice(0, cap)) : fr;
+  const warn = over ? '<tr class="capw"><td colspan="' + cols.length + '" style="white-space:normal;font-weight:700;color:#B3261E;background:#FFF1EF!important">⚠ معروض ' + cap + ' صف من ' + fr.length + (newest ? ' (الأحدث، والأقدم مخفي)' : ' (باقي الصفوف مخفي)') + ' والإجمالي تحت محسوب على الكل. ' + (allKey ? '<button class="lnk sall" data-all="' + esc(allKey) + '">اعرض الكل</button>' : '') + '</td></tr>' : '';
   const th = '<thead><tr>' + cols.map((c, i) => '<th data-g="' + esc(id) + '" data-i="' + i + '" class="' + ((st.f[i] ? 'fa' : '') + sc(c)).trim() + '">' + esc(c.h) +
     '<span class="fi">' + (st.sort && st.sort.i === i ? (st.sort.dir > 0 ? '▲' : '▼') : '▾') + '</span></th>').join('') + '</tr></thead>';
-  const body = fr.slice(0, cap).map((r, j) => '<tr data-k="' + j + '"' + (rid ? ' data-id="' + esc(rid(r) || '') + '"' : '') + '>' +
+  const body = shown.map((r, j) => '<tr data-k="' + j + '"' + (rid ? ' data-id="' + esc(rid(r) || '') + '"' : '') + '>' +
     cols.map(c => '<td class="' + ((c.t === 'n' ? 'n' + (c.neg && c.k(r) < -0.005 ? ' neg' : '') : '') + sc(c)).trim() + '">' + esc(disp(c, r)) + '</td>').join('') + '</tr>').join('');
   const tot = cols.some(c => c.sum) ? '<tr class="gt">' + cols.map((c, i) => '<td class="' + ((c.t === 'n' ? 'n' : '') + sc(c)).trim() + '">' +
     (i === 0 ? 'الإجمالي' : c.sum ? fmt(fr.reduce((a, r) => a + (+c.k(r) || 0), 0)) : '') + '</td>').join('') + '</tr>' : '';
-  return th + '<tbody>' + body + tot + '</tbody>';
+  return th + '<tbody>' + warn + body + tot + '</tbody>';
 }
 const filterNote = id => { const st = gst(id); return Object.keys(st.f).length || st.sort ? ' · <button class="lnk clr" data-g="' + esc(id) + '">مسح الفلاتر</button>' : ''; };
 function clrG(id) { const st = gst(id); st.f = {}; st.sort = null; draw(S.view); }
@@ -3035,9 +3037,9 @@ function renderStm() {
   $('#stm-ren').classList.toggle('hide', !(canWrite() && PARTY_ACC.includes(A) && S.party_ && S.party_ !== NONAME));
   const d = rows.reduce((a, m) => a + m.d, 0), c = rows.reduce((a, m) => a + m.c, 0), n = mv.length ? mv[mv.length - 1].run : 0;
   $('#stm-tot').innerHTML = '<div><small>مدين</small><b dir="ltr">' + fmt(d) + '</b></div><div><small>دائن</small><b dir="ltr">' + fmt(c) + '</b></div><div><small>الرصيد (' + balTxt(n) + ')</small><b dir="ltr">' + fmt(Math.abs(n)) + '</b></div>';
-  const cap = capOf(CAP);
-  $('#stm-tb').innerHTML = gridHTML(id, fr, cap, m => m.e.id);
-  $('#stm-note').innerHTML = !fr.length ? 'مفيش حركات.' : (fr.length > cap ? 'معروض أول ' + cap + ' حركة من ' + fr.length + '. اختار شهر أو استخدم الفلتر لتقليل العدد.' : fr.length + ' حركة') + filterNote(id);
+  const allK = 'm|' + A + '|' + S.party_ + '|' + S.stmMonth, cap = S.allRows === allK ? 1e9 : capOf(CAP);
+  $('#stm-tb').innerHTML = gridHTML(id, fr, cap, m => m.e.id, true, allK);
+  $('#stm-note').innerHTML = !fr.length ? 'مفيش حركات.' : (fr.length > cap ? 'معروض ' + cap + ' حركة من ' + fr.length + (gst(id).sort ? ' حسب الترتيب' : ' (الأحدث)') + '. اختار شهر أو اعرض الكل.' : fr.length + ' حركة') + filterNote(id);
 }
 
 /* trial balance */
@@ -5114,9 +5116,9 @@ function renderLG() {
   const fr = gridRows('lg', cols, rows);
   const d = mv.reduce((a, m) => a + m.d, 0), c = mv.reduce((a, m) => a + m.c, 0), n = d - c;
   $('#lg-tot').innerHTML = '<div><small>مدين</small><b dir="ltr">' + fmt(d) + '</b></div><div><small>دائن</small><b dir="ltr">' + fmt(c) + '</b></div><div><small>الرصيد (' + balTxt(n) + ')</small><b dir="ltr">' + fmt(Math.abs(n)) + '</b></div>';
-  const cap = capOf(CAP);
-  $('#lg-note').innerHTML = (fr.length > cap ? 'معروض أول ' + cap + ' حركة من ' + fr.length + '. اختار شهر لتقليل العدد.' : fr.length + ' حركة') + filterNote('lg');
-  $('#lg-tb').innerHTML = gridHTML('lg', fr, cap, m => m.e.id);
+  const allK = 'l|' + A + '|' + S.lgMonth, cap = S.allRows === allK ? 1e9 : capOf(CAP);
+  $('#lg-note').innerHTML = (fr.length > cap ? 'معروض ' + cap + ' حركة من ' + fr.length + (gst('lg').sort ? ' حسب الترتيب' : ' (الأحدث)') + '. اختار شهر أو اعرض الكل.' : fr.length + ' حركة') + filterNote('lg');
+  $('#lg-tb').innerHTML = gridHTML('lg', fr, cap, m => m.e.id, true, allK);
   $('#ph-t').textContent = 'دفتر الأستاذ - ' + accT(A) + (S.lgMonth === '*' ? '' : ' - شهر ' + S.lgMonth);
 }
 
@@ -5521,7 +5523,7 @@ async function bioToggle() {
 }
 
 /* ---------- export to Excel (CSV) ---------- */
-const VER = '1.64';
+const VER = '1.65';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
@@ -6129,6 +6131,7 @@ async function init() {
   document.addEventListener('click', e => {
     const th = e.target.closest('th[data-g]'); if (th) { openFS(th.dataset.g, +th.dataset.i); return; }
     const c = e.target.closest('.clr'); if (c) clrG(c.dataset.g);
+    const sa = e.target.closest('.sall'); if (sa) { S.allRows = sa.dataset.all; draw(S.view); }
   });
   $('#fsheet').onclick = fsClick; $('#fsheet').oninput = e => { if (e.target.id === 'fs-q') fsList(); };
   $('#lv-t').onclick = () => { S.lv = 't'; localStorage.setItem('lv', 't'); renderList(); };
