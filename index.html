@@ -3577,13 +3577,24 @@ function plCost(D, kind, it, which) {
   const z = kind === 'جردل' ? (p.s.find(z => Math.abs(fgCont(D, z.c).kg - (it.d || 0)) < 0.01) || p.s[0]) : p.s.find(z => fgCont(D, z.c).n.includes(which));
   return z ? fgCost(D, p, z) : null;
 }
+/* أعمدة القائمة المخصصة اللي تتخفي وتظهر (م والصنف ثابتين) - الاختيار بيتحفظ على الجهاز */
+const PL_COLS = [['cn', 'نوع العبوة', 17], ['e', 'وزن الصافي', 11], ['d', 'وزن المصفي', 11], ['pk', 'سعر الكيلو', 14], ['pt', 'السعر الإجمالي', 16]];
+function plHideGet() { if (!S.plHide) S.plHide = new Set(plLoc('pl_hide')); return S.plHide; }
+function plHideSave() { try { localStorage.setItem('pl_hide', JSON.stringify([...plHideGet()])); } catch (x) { /* ignore */ } }
+function openPLC() {
+  S.hs = { type:'plc' }; const hid = plHideGet(), lab = 'display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)';
+  $('#hs-pn').innerHTML = '<h2 style="margin:0 0 6px;font-size:18px">أعمدة القائمة المخصصة</h2><div class="note">علّم على الأعمدة اللي عايزها تظهر في القائمة والـPDF. (م والصنف ثابتين). الاختيار ده لما «التكلفة والربح» مقفولة.</div>' +
+    PL_COLS.map(c => '<label style="' + lab + '"><input type="checkbox" data-plcol="' + c[0] + '" style="width:22px;height:22px;min-height:0"' + (hid.has(c[0]) ? '' : ' checked') + '> ' + c[1] + '</label>').join('') +
+    '<div class="actions"><button class="btn" id="plc-ok">تم</button></div>';
+  hrRO(); $('#hsheet').classList.remove('hide');
+}
 function fgPriceHTML(D, w) {
   if (!plData() && w && !S.plSeeded) { S.plSeeded = 1; docSave('pl2', 'pl2', Object.assign({ v:1 }, fgClone(PL_SEED))); }
   const P = plData() || Object.assign({ v:1 }, PL_SEED), K = S.plK === 'برطمان' ? 'J' : 'B', L = P[K], kind = K === 'J' ? 'برطمان' : 'جردل', custom = S.plMode === 'c', X = !!S.plX, sel = plSelGet(K), f = x => esc(fmt0(x));
   const ctl = '<div class="mrow"><div class="seg" style="margin:0"><button class="' + (K === 'B' ? 'on' : '') + '" data-plk="جردل">جرادل</button><button class="' + (K === 'J' ? 'on' : '') + '" data-plk="برطمان">برطمانات</button></div></div>' +
     '<div class="mrow"><div class="seg" style="margin:0"><button class="' + (custom ? '' : 'on') + '" data-plm="f">قائمة كاملة</button><button class="' + (custom ? 'on' : '') + '" data-plm="c">قائمة مخصصة</button></div></div>' +
     '<div class="mrow"><input id="pl-date" placeholder="التاريخ (اكتبه بنفسك، بيظهر فوق على الشمال)" value="' + esc(S.plDate || '') + '"></div>' +
-    (custom ? '<div class="mrow"><input id="pl-title" placeholder="اسم العميل أو أي كلام تحب يظهر تحت بيانات الشركة" value="' + esc(S.plTitle || '') + '"></div><div class="mrow"><button class="btn" id="pl-sel" style="width:100%">اختيار من قائمة ' + (K === 'B' ? 'الجرادل' : 'البرطمانات') + ' (' + [...sel].filter(id => L.secs.some(s => s.items.some(i => i.id === id))).length + ')</button></div><div class="mrow"><button class="btn" id="pl-fx" style="width:100%">＋ منتجات من شيت المنتجات (' + plXN(D) + ')</button></div>' : '') +
+    (custom ? '<div class="mrow"><input id="pl-title" placeholder="اسم العميل أو أي كلام تحب يظهر تحت بيانات الشركة" value="' + esc(S.plTitle || '') + '"></div><div class="mrow"><button class="btn" id="pl-sel" style="width:100%">اختيار من قائمة ' + (K === 'B' ? 'الجرادل' : 'البرطمانات') + ' (' + [...sel].filter(id => L.secs.some(s => s.items.some(i => i.id === id))).length + ')</button></div><div class="mrow"><button class="btn" id="pl-fx" style="width:100%">＋ منتجات من شيت المنتجات (' + plXN(D) + ')</button></div><div class="mrow"><button class="btn ghost" id="pl-cols" style="width:100%">الأعمدة (' + (PL_COLS.length - plHideGet().size) + ' من ' + PL_COLS.length + ')</button></div>' : '') +
     (custom && w ? '<div class="mrow" style="display:flex;gap:8px"><button class="btn ghost" id="pl-svs" style="flex:1">💾 ' + (plSvGet(S.plCur) ? 'حفظ / تحديث' : 'حفظ القائمة') + '</button><button class="btn ghost" id="pl-svl" style="flex:1">🗂 المحفوظة (' + plSvList().length + ')</button></div>' + (plSvGet(S.plCur) ? '<div class="note" style="padding:0 14px 6px">القائمة المفتوحة: <b>' + esc(plSvGet(S.plCur).data.n) + '</b>' + (plSvDirty() ? ' — فيها تعديلات لسه ما اتحفظتش' : '') + '</div>' : '') : '') +
     '<div class="mrow" style="display:flex;gap:8px"><button class="btn ghost" data-plx="1" style="flex:1">' + (X ? 'إخفاء التكلفة والربح' : 'إظهار التكلفة والربح') + '</button>' + (w && !custom ? '<button class="btn ghost" id="pl-add" style="flex:1">＋ صنف</button><button class="btn ghost" id="pl-adds" style="flex:1">＋ قسم</button>' : '') + '</div>' + (w ? '<div class="mrow" style="display:flex;gap:8px"><button class="btn ghost" id="pl-hd" style="flex:1">بيانات رأس القائمة</button><button class="btn ghost" id="pl-nt" style="flex:1">ملاحظات القائمة</button></div>' : '');
   const head = (cl(S.plDate) ? '<div class="pldate">' + esc(S.plDate) + '</div>' : '') + '<img class="plwm" src="logo.png" alt=""><div class="hrow" style="text-align:center"><div class="n">' + esc(L.head) + '</div><div class="note">' + esc(L.contact) + '</div>' + (custom && cl(S.plTitle) ? '<div class="n" style="margin-top:6px">' + esc(S.plTitle) + '</div>' : '') + '</div>';
@@ -3620,14 +3631,16 @@ function fgPriceHTML(D, w) {
     seed(''); for (const k of ['B', 'J']) for (const sec of (P[k] ? P[k].secs : [])) seed(sec.t);
     for (const k of ['B', 'J']) { const sl = plSelGet(k); for (const sec of (P[k] ? P[k].secs : [])) for (const it of sec.items) if (sl.has(it.id)) for (const r of (k === 'B' ? [rowB(it)] : rowsJ(it))) add(sec.t, r); }
     for (const it of plXItems(D, 'B')) add(it.s, rowB(it)); for (const it of plXItems(D, 'J')) for (const r of rowsJ(it)) add(it.s, r); for (const it of plXItems(D, 'O')) add(it.s, rowO(it));
-    const th = X ? ['م', 'الصنف', 'نوع العبوة', 'السعر', 'التكلفة', 'الربح', '%'] : ['م', 'الصنف', 'نوع العبوة', 'وزن الصافي', 'وزن المصفي', 'سعر الكيلو', 'السعر الإجمالي'], wd = X ? [6, 27, 19, 12, 12, 12, 12] : [6, 25, 17, 11, 11, 14, 16], cols = th.length;
+    const vc = PL_COLS.filter(c => !plHideGet().has(c[0])), wb = [6, 25].concat(vc.map(c => c[2])), wsum = wb.reduce((a, b) => a + b, 0);
+    const th = X ? ['م', 'الصنف', 'نوع العبوة', 'السعر', 'التكلفة', 'الربح', '%'] : ['م', 'الصنف'].concat(vc.map(c => c[1])), wd = X ? [6, 27, 19, 12, 12, 12, 12] : wb.map(x => +(x * 100 / wsum).toFixed(2)), cols = th.length;
     const wf = w => w === '' || w == null ? '' : typeof w === 'string' ? w : w < 1 ? Math.round(w * 1000) + ' g' : fmt(w);
     let b = '';
     for (const ttl of order) { const rs = map.get(ttl); if (!rs.length) continue;
       b += (ttl === '' ? '' : '<tr class="h"><td class="l" colspan="' + cols + '">' + esc(ttl) + '</td></tr>') + rs.map(r => { no++;
-        const tr0 = '<tr' + (r.x ? ' data-plxi="' + r.id + '" style="cursor:pointer"' : '') + '><td class="v">' + no + '</td><td class="l">' + esc(r.n) + (r.note ? '<small style="display:block;color:var(--muted)">' + esc(r.note) + '</small>' : '') + '</td><td class="v">' + esc(r.cn || '') + '</td>';
-        if (X) { const pr = r.pt != null ? r.pt : r.pk, c = r.cost, bad = c != null && pr != null && pr < c; return tr0 + '<td class="v">' + (pr != null ? f(pr) : '-') + '</td><td class="v">' + (c != null ? f(c) : '') + '</td><td class="v' + (bad ? ' neg' : '') + '">' + (c != null && pr != null ? f(pr - c) : '') + '</td><td class="v' + (bad ? ' neg' : '') + '">' + (c && pr != null ? f((pr - c) / c * 100) + '%' : '') + '</td></tr>'; }
-        return tr0 + '<td class="v">' + esc(wf(r.e)) + '</td><td class="v">' + esc(wf(r.d)) + '</td><td class="v">' + (r.pk != null ? f(r.pk) : '-') + '</td><td class="v">' + (r.pt != null ? f(r.pt) : '-') + '</td></tr>'; }).join(''); }
+        const tr0 = '<tr' + (r.x ? ' data-plxi="' + r.id + '" style="cursor:pointer"' : '') + '><td class="v">' + no + '</td><td class="l">' + esc(r.n) + (r.note ? '<small style="display:block;color:var(--muted)">' + esc(r.note) + '</small>' : '') + '</td>';
+        if (X) { const pr = r.pt != null ? r.pt : r.pk, c = r.cost, bad = c != null && pr != null && pr < c; return tr0 + '<td class="v">' + esc(r.cn || '') + '</td><td class="v">' + (pr != null ? f(pr) : '-') + '</td><td class="v">' + (c != null ? f(c) : '') + '</td><td class="v' + (bad ? ' neg' : '') + '">' + (c != null && pr != null ? f(pr - c) : '') + '</td><td class="v' + (bad ? ' neg' : '') + '">' + (c && pr != null ? f((pr - c) / c * 100) + '%' : '') + '</td></tr>'; }
+        const cell = { cn:esc(r.cn || ''), e:esc(wf(r.e)), d:esc(wf(r.d)), pk:r.pk != null ? f(r.pk) : '-', pt:r.pt != null ? f(r.pt) : '-' };
+        return tr0 + vc.map(c => '<td class="v">' + cell[c[0]] + '</td>').join('') + '</tr>'; }).join(''); }
     return b ? csTbl(wd, th, b) : '';
   };
   const parts = custom ? mkC() : (() => { const r = mk(K); return r.body ? csTbl(r.wd, r.th, r.body) : ''; })();
@@ -3777,6 +3790,10 @@ function plSheetClick(e) {
   if (S.hs && S.hs.type === 'pln' && t.closest('#pln-save')) {
     const P = fgClone(plData()), K = S.plK === 'برطمان' ? 'J' : 'B', v = g('#pln-t').trim(); if (v) P[K].notes = v; else delete P[K].notes;
     docSave('pl2', 'pl2', P); closeHS(); renderCS(); toast('تم الحفظ'); return true;
+  }
+  if (S.hs && S.hs.type === 'plc') {
+    if (t.matches && t.matches('[data-plcol]')) { const h = plHideGet(); if (t.checked) h.delete(t.dataset.plcol); else h.add(t.dataset.plcol); plHideSave(); return false; }
+    if (t.closest('#plc-ok')) { closeHS(); renderCS(); return true; }
   }
   if (S.hs && S.hs.type === 'plx') {
     const D = fgData();
@@ -4518,6 +4535,7 @@ async function csBodyClick(e) {
   if (t0.closest('[data-plx]')) { S.plX = !S.plX; return renderCS(); }
   if (t0.closest('#pl-sel')) return openPLS();
   if (t0.closest('#pl-fx')) return openPLX();
+  if (t0.closest('#pl-cols')) return openPLC();
   if (t0.closest('#pl-svs')) return plSvSave();
   if (t0.closest('#pl-svl')) return openPLV();
   if (t0.closest('#pl-hd') && canWrite()) return openPLH();
