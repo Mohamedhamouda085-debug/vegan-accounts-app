@@ -741,7 +741,7 @@ const ACC = [
 const accT = k => (ACC.find(a => a[0] === k) || [k, k])[1];
 const S = { session:null, profile:null, ent:new Map(), accounts:[], statements:[], party:[], closed:new Set(),
             month:null, q:'', limit:100, editing:null, syncing:false, lastSync:null, err:'', amtManual:false,
-            view:'home', stack:[], from:'home', acc:null, party_:null, accQ:'', parties:[], stmMonth:null, prog:'', skipLock:false, lv:localStorage.getItem('lv') || 't', tbMonth:'*', isMonth:'*', bsMonth:'*', dbMonth:'*', docs:new Map(), docsErr:'', hrTab:'p', hrMonth:'', hrDate:'', dpMonth:'*', dpMode:'d', lgMonth:'*', lgAcc:'', accMonth:'*' };
+            view:'home', stack:[], from:'home', acc:null, party_:null, accQ:'', parties:[], stmMonth:null, prog:'', skipLock:false, lv:localStorage.getItem('lv') || 't', tbMonth:String(new Date().getFullYear()), isMonth:String(new Date().getFullYear()), bsMonth:String(new Date().getFullYear()), dbMonth:String(new Date().getFullYear()), docs:new Map(), docsErr:'', hrTab:'p', hrMonth:'', hrDate:'', dpMonth:'*', dpMode:'d', lgMonth:String(new Date().getFullYear()), lgAcc:'', accMonth:String(new Date().getFullYear()) };
 let db;
 
 /* ---------- local storage (IndexedDB) ---------- */
@@ -2798,10 +2798,10 @@ const JC = [
 function renderList() {
   const all = live();
   const months = [...new Set(all.map(e => e.date.slice(0, 7)))].sort().reverse();
-  if (S.month === null && months.length) S.month = months[0];
+  if (S.month === null) S.month = CY();
   const sel = $('#f-month');
-  sel.innerHTML = '<option value="*">كل الشهور</option>' + months.map(m => '<option value="' + m + '">' + m + '</option>').join('');
-  sel.value = S.month && (S.month === '*' || months.includes(S.month)) ? S.month : '*';
+  sel.innerHTML = prdOpts(months);
+  sel.value = S.month && (S.month === '*' || prdOK(S.month, months)) ? S.month : '*';
   const q = S.q.trim().toLowerCase();
   const rows = all.filter(e => (sel.value === '*' || e.date.startsWith(sel.value)) &&
     (!q || [e.no, e.stmt, e.dr, e.cr, e.pa, e.pb, e.prod, e.amtD, e.amtC].join(' ').toLowerCase().includes(q))).sort(byDate);
@@ -2889,8 +2889,8 @@ function renderAcc() {
   $('#acc-allx').classList.toggle('hide', !groups);
   const months = [...new Set(live().filter(e => side(e, A)).map(e => e.date.slice(0, 7)))].sort().reverse();
   const sel = $('#acc-month');
-  sel.innerHTML = '<option value="*">كل الشهور</option>' + months.map(m => '<option value="' + m + '">' + m + '</option>').join('');
-  if (S.accMonth !== '*' && !months.includes(S.accMonth)) S.accMonth = '*';
+  sel.innerHTML = prdOpts(months);
+  if (S.accMonth !== '*' && !prdOK(S.accMonth, months)) S.accMonth = '*';
   sel.value = S.accMonth;
   const q = S.accQ.trim().toLowerCase();
   let rows = sumRows(A, S.accMonth).filter(r => !q || String(r.name).toLowerCase().includes(q)), cols;
@@ -2912,7 +2912,7 @@ function renderAcc() {
   $('#acc-count').innerHTML = fr.length + (groups ? ' مجموعة · اضغط على المجموعة لعرض بنودها' : ' اسم · اضغط على أي اسم لكشف حسابه') + filterNote(id);
   $('#acc-tb').innerHTML = gridHTML(id, fr, capOf(2000));
   $('#acc-e').textContent = fr.length ? '' : 'مفيش حركات على الحساب ده.';
-  $('#ph-t').textContent = 'تحليل ' + $('#acc-title').textContent + (S.accMonth === '*' ? '' : ' - شهر ' + S.accMonth);
+  $('#ph-t').textContent = 'تحليل ' + $('#acc-title').textContent + (S.accMonth === '*' ? '' : ' - ' + perT(S.accMonth));
 }
 const accBack = () => { if (S.acc === 'المصروفات' && S.expGroup != null) { S.expGroup = null; renderAcc(); } else back(); };
 
@@ -3026,16 +3026,16 @@ function openStm(party) { S.party_ = party; S.stmMonth = null; push_('stm'); }
 function renderStm() {
   const A = S.acc, cols = spec(A), mv = movements(A, S.party_), id = 'm:' + A;
   const months = [...new Set(mv.map(m => m.e.date.slice(0, 7)))].sort();
-  if (S.stmMonth == null) S.stmMonth = (S.party_ === null && months.length) ? months[months.length - 1] : '*';
-  if (S.stmMonth !== '*' && !months.includes(S.stmMonth)) S.stmMonth = '*';
+  if (S.stmMonth == null) S.stmMonth = CY();
+  if (S.stmMonth !== '*' && !prdOK(S.stmMonth, months)) S.stmMonth = '*';
   const sel = $('#stm-month');
-  sel.innerHTML = '<option value="*">كل الشهور</option>' + months.slice().reverse().map(m => '<option value="' + m + '">' + m + '</option>').join(''); sel.value = S.stmMonth;
-  const rows = S.stmMonth === '*' ? mv : mv.filter(m => m.e.date.startsWith(S.stmMonth));
+  sel.innerHTML = prdOpts(months); sel.value = S.stmMonth;
+  const rows = perRows(mv, S.stmMonth, A);
   const fr = gridRows(id, cols, rows);
   const ttl = accT(A) + (S.party_ === null ? ' (كل الحركات)' : ' / ' + (S.party_ || 'بدون اسم'));
-  $('#stm-title').textContent = ttl; $('#ph-t').textContent = 'تحليل ' + ttl + (S.stmMonth === '*' ? '' : ' - شهر ' + S.stmMonth);
+  $('#stm-title').textContent = ttl; $('#ph-t').textContent = 'تحليل ' + ttl + (S.stmMonth === '*' ? '' : ' - ' + perT(S.stmMonth));
   $('#stm-ren').classList.toggle('hide', !(canWrite() && PARTY_ACC.includes(A) && S.party_ && S.party_ !== NONAME));
-  const d = rows.reduce((a, m) => a + m.d, 0), c = rows.reduce((a, m) => a + m.c, 0), n = mv.length ? mv[mv.length - 1].run : 0;
+  const d = rows.reduce((a, m) => a + m.d, 0), c = rows.reduce((a, m) => a + m.c, 0), n = rows.length ? rows[rows.length - 1].run : 0;
   $('#stm-tot').innerHTML = '<div><small>مدين</small><b dir="ltr">' + fmt(d) + '</b></div><div><small>دائن</small><b dir="ltr">' + fmt(c) + '</b></div><div><small>الرصيد (' + balTxt(n) + ')</small><b dir="ltr">' + fmt(Math.abs(n)) + '</b></div>';
   const allK = 'm|' + A + '|' + S.party_ + '|' + S.stmMonth, cap = S.allRows === allK ? 1e9 : capOf(CAP);
   $('#stm-tb').innerHTML = gridHTML(id, fr, cap, m => m.e.id, true, allK);
@@ -3047,22 +3047,24 @@ const acctOrder = () => { const L = accountList(), B = BASE_ACCOUNTS; return L.s
 function renderTB() {
   const months = [...new Set(live().filter(e => !e.opening).map(e => e.date.slice(0, 7)))].sort();
   const sel = $('#tb-month');
-  sel.innerHTML = '<option value="*">كل الفترة</option>' + months.map(m => '<option value="' + m + '">شهر ' + m + '</option>').join('');
-  if (S.tbMonth !== '*' && !months.includes(S.tbMonth)) S.tbMonth = '*';
+  sel.innerHTML = prdOpts(months);
+  if (S.tbMonth !== '*' && !prdOK(S.tbMonth, months)) S.tbMonth = '*';
   sel.value = S.tbMonth; const M = S.tbMonth;
   const by = new Map();
   for (const e of live()) {
-    const open = e.opening || (M !== '*' && e.date.slice(0, 7) < M);
+    const open = e.opening || (M !== '*' && e.date.slice(0, M.length) < M);
     const per = !e.opening && (M === '*' || e.date.startsWith(M));
     if (!open && !per) continue;
-    for (const [acct, dd, cc] of [[e.dr, e.amtD, 0], [e.cr, 0, e.amtC]]) {
+    const oldY = M !== '*' && !e.opening && e.date.slice(0, 4) < M.slice(0, 4); /* ربح السنين اللي فاتت */
+    for (let [acct, dd, cc] of [[e.dr, e.amtD, 0], [e.cr, 0, e.amtC]]) {
+      if (oldY && /^(ال)?(مبيعات|مصروفات|مشتريات|تكلفة|ايراد|إيراد)/.test(acct || '')) acct = 'أرباح.سنين.سابقة';
       if (!acct) continue;
       const r = by.get(acct) || { name:acct, od:0, oc:0, pd:0, pc:0 };
       if (open) { r.od += dd; r.oc += cc; } else { r.pd += dd; r.pc += cc; }
       by.set(acct, r);
     }
   }
-  const rows = acctOrder().filter(a => by.has(a)).map(a => { const r = by.get(a), n = r.od + r.pd - r.oc - r.pc; r.cd = n > 0 ? n : 0; r.cc = n < 0 ? -n : 0; return r; });
+  const rows = [...new Set([...acctOrder(), ...by.keys()])].filter(a => by.has(a)).map(a => { const r = by.get(a), n = r.od + r.pd - r.oc - r.pc; r.cd = n > 0 ? n : 0; r.cc = n < 0 ? -n : 0; return r; });
   const N = (h, k) => ({ h, k, t:'n', z:1, sum:1 });
   const cols = [{ h:'اسم الحساب', k:r => accT(r.name), t:'t' }, N('افتتاحي مدين', r => r.od), N('افتتاحي دائن', r => r.oc), N('حركة مدين', r => r.pd), N('حركة دائن', r => r.pc), N('ختامي مدين', r => r.cd), N('ختامي دائن', r => r.cc)];
   const fr = gridRows('tb', cols, rows);
@@ -3070,7 +3072,7 @@ function renderTB() {
   $('#tb-note').innerHTML = (Math.abs(diff) < 0.5 ? '✓ الميزان متوازن' : '⚠ الميزان غير متوازن، الفرق ' + fmt(Math.abs(diff))) + ' · اضغط على الحساب لفتح دفتر الأستاذ' + filterNote('tb');
   $('#tb-tb').innerHTML = gridHTML('tb', fr, capOf(500), r => r.name);
   $('#tb-e').textContent = fr.length ? '' : 'مفيش قيود.';
-  $('#ph-t').textContent = 'ميزان المراجعة' + (M === '*' ? '' : ' - شهر ' + M);
+  $('#ph-t').textContent = 'ميزان المراجعة' + (M === '*' ? '' : ' - ' + perT(M));
 }
 
 /* income statement + balance sheet (same layout and mapping as the Excel statements) */
@@ -3079,8 +3081,8 @@ const LIFE_YRS = 5;
 const localDate = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const todayStr = () => S.today || localDate();
 const dAt = x => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10));
-const eomOf = M => new Date(Date.UTC(+M.slice(0, 4), +M.slice(5, 7), 0)).toISOString().slice(0, 10);
-const eopOf = M => new Date(Date.UTC(+M.slice(0, 4), +M.slice(5, 7) - 1, 0)).toISOString().slice(0, 10);
+const eomOf = M => M.length === 4 ? M + '-12-31' : new Date(Date.UTC(+M.slice(0, 4), +M.slice(5, 7), 0)).toISOString().slice(0, 10);
+const eopOf = M => M.length === 4 ? (+M - 1) + '-12-31' : new Date(Date.UTC(+M.slice(0, 4), +M.slice(5, 7) - 1, 0)).toISOString().slice(0, 10);
 const minD = (a, b) => (a < b ? a : b);
 function asOfDef() {
   const ys = live().map(e => e.date.slice(0, 4)).sort(), ly = ys[ys.length - 1] || todayStr().slice(0, 4), t = todayStr();
@@ -3132,6 +3134,23 @@ function stmtTable(id, cols, rows) {
       return '<tr class="' + ((r.c || '') + (sub ? ' subr' : '')).trim() + '"' + (r.k ? ' data-acc="' + esc(r.k) + '"' : '') + '><td class="l">' + esc(r.l) + (r.k ? ' ›' : '') + '</td>' +
         '<td class="v' + (v != null && v < -0.5 ? ' neg' : '') + '">' + (v == null ? '' : esc(fmt0(v))) + '</td>' + (two ? '<td class="p">' + (r.p == null ? '' : esc(r.p)) + '</td>' : '') + '</tr>'; }).join('') + '</tbody>';
 }
+function CY() { return String(new Date().getFullYear()); }
+function perT(M) { return (M.length === 4 ? 'سنة ' : 'شهر ') + M; }
+function prdOK(v, months) { return v === '*' || v === CY() || months.some(m => m === v || m.slice(0, 4) === v); }
+function prdOpts(months) {
+  const o = (v, t) => '<option value="' + v + '">' + t + '</option>';
+  return [...new Set([CY(), ...months.map(m => m.slice(0, 4))])].sort().reverse().map(y => '<optgroup label="' + y + '">' + o(y, 'سنة ' + y + ' كلها') + months.filter(m => m.startsWith(y)).sort().reverse().map(m => o(m, 'شهر ' + m)).join('') + '</optgroup>').join('') + o('*', 'كل السنين');
+}
+/* المبيعات والمصروفات تبدأ من صفر، والباقي برصيد منقول */
+function perRows(mv, M, acc) {
+  if (M === '*') return mv;
+  const before = mv.filter(m => m.e.date.slice(0, M.length) < M), prev = before.length ? before[before.length - 1].run : 0;
+  const rows = mv.filter(m => m.e.date.startsWith(M));
+  if (/^(ال)?(مبيعات|مصروفات|مشتريات|تكلفة|ايراد|إيراد)/.test(acc || '')) return rows.map(m => Object.assign({}, m, { run:m.run - prev }));
+  if (!before.length) return rows;
+  const date = M.length === 4 ? M + '-01-01' : M + '-01';
+  return [{ e:{ no:'', date, stmt:'رصيد منقول', id:'', dr:'', cr:'', pa:'', pb:'', prod:'' }, d:0, c:0, who:'', other:'', run:prev }, ...rows];
+}
 const monthsOf = () => [...new Set(live().filter(e => !e.opening).map(e => e.date.slice(0, 7)))].sort();
 function isRows(P, force) {
   const pc = v => P.net ? (v / P.net * 100).toFixed(1) + '%' : '';
@@ -3157,17 +3176,17 @@ function isRows(P, force) {
 }
 function renderIS() {
   const ms = monthsOf(), sel = $('#is-month');
-  sel.innerHTML = '<option value="*">كل الفترة</option>' + ms.map(m => '<option value="' + m + '">شهر ' + m + '</option>').join('');
-  if (S.isMonth !== '*' && !ms.includes(S.isMonth)) S.isMonth = '*';
+  sel.innerHTML = prdOpts(ms);
+  if (S.isMonth !== '*' && !prdOK(S.isMonth, ms)) S.isMonth = '*';
   sel.value = S.isMonth; const M = S.isMonth;
   const P = plCalc(M === '*' ? () => true : e => !e.opening && e.date.startsWith(M), M === '*' ? ytdRange(asOfDef()) : monthRange(M));
   const R = isRows(P);
   stmtTable('#is-tb', ['البيان', 'جزئي', 'كلي', 'النسبة'], R);
-  $('#ph-t').textContent = 'قائمة الدخل' + (M === '*' ? ' - كل الفترة' : ' - شهر ' + M);
+  $('#ph-t').textContent = 'قائمة الدخل' + (M === '*' ? ' - كل الفترة' : ' - ' + perT(M));
 }
 function bsRows(M) {
   const to = M === '*' ? asOfDef() : minD(eomOf(M), asOfDef());
-  const P = plCalc(M === '*' ? () => true : e => e.opening || e.date.slice(0, 7) <= M, ytdRange(to)), n = P.n;
+  const P = plCalc(M === '*' ? () => true : e => e.opening || e.date.slice(0, M.length) <= M, ytdRange(to)), n = P.n;
   const accDep = n('مجمع.الاهلاك') - P.dep;
   const cash = n('الخزينة') + n('خزينة.خاصة') + n('البنك');
   const inv = n('المخزون.الخام') + n('مخزن منتج تام') + n('مخزن فلفل');
@@ -3193,7 +3212,7 @@ function bsRows(M) {
 function renderBS() {
   const ms = monthsOf(), sel = $('#bs-month');
   sel.innerHTML = '<option value="*">حتى آخر الفترة</option>' + ms.map(m => '<option value="' + m + '">حتى شهر ' + m + '</option>').join('');
-  if (S.bsMonth !== '*' && !ms.includes(S.bsMonth)) S.bsMonth = '*';
+  if (S.bsMonth !== '*' && !prdOK(S.bsMonth, ms)) S.bsMonth = '*';
   sel.value = S.bsMonth; const M = S.bsMonth;
   const R = bsRows(M);
   stmtTable('#bs-tb', ['البيان', 'المبلغ'], R);
@@ -3297,7 +3316,7 @@ function renderHR() {
 function hrPayroll() {
   const tm = todayStr().slice(0, 7), emps = hrEmps();
   const first = emps.map(e => e.start || tm).sort()[0] || tm, ms = monthsBetween(first, tm).reverse();
-  if (!S.hrMonth || !ms.includes(S.hrMonth)) S.hrMonth = tm;
+  if (!S.hrMonth || !prdOK(S.hrMonth, ms)) S.hrMonth = tm;
   const sel = $('#hr-month'); sel.innerHTML = ms.map(m => '<option value="' + m + '">شهر ' + m + '</option>').join(''); sel.value = S.hrMonth;
   const M = S.hrMonth, rows = hrRows(M);
   const N = (h, k, o) => Object.assign({ h, k, t:'n', z:1, sum:1 }, o);
@@ -4684,7 +4703,7 @@ function openSlip(eid) {
   const M = S.hrMonth, r = hrRows(M).find(x => x.emp.id === eid); if (!r) return;
   const L = (a, t) => a.length ? '<div class="note" style="margin:8px 0 2px"><b>' + t + '</b></div>' + a.map(e => '<div class="kv"><span>' + esc(e.date) + ' · ' + esc(e.stmt) + '</span><span dir="ltr">' + esc(fmt(e.amtD)) + '</span></div>').join('') : '';
   S.hs = { type:'slip', eid, M };
-  $('#hs-pn').innerHTML = '<h2 style="margin:0 0 4px;font-size:18px">' + esc(r.name) + ' - شهر ' + M + '</h2>' +
+  $('#hs-pn').innerHTML = '<h2 style="margin:0 0 4px;font-size:18px">' + esc(r.name) + ' - ' + perT(M) + '</h2>' +
     '<div class="kv"><span>الراتب الأساسي</span><span dir="ltr">' + esc(fmt(r.sal)) + '</span></div><div class="kv"><span>الأيام: حضور ' + r.present + ' · اعتيادي ' + r.leave + ' · غياب ' + r.absent + '</span><span dir="ltr">' + esc(fmt(r.earned)) + '</span></div><div class="kv"><span>قيمة الإضافي (' + esc(fmt(r.ot)) + ' ساعة)</span><span dir="ltr">' + esc(fmt(r.otVal)) + '</span></div>' +
     '<div class="kv"><span>السلف</span><span dir="ltr">-' + esc(fmt(r.adv)) + '</span></div>' +
     (r.ded ? '<div class="kv"><span>خصم إضافي</span><span dir="ltr">-' + esc(fmt(r.ded)) + '</span></div>' : '') +
@@ -4776,11 +4795,11 @@ function renderDB() {
   const ex = S.dbTab === 'ex'; $('#db-t1').classList.toggle('on', !ex); $('#db-t2').classList.toggle('on', ex); $('#db-month').parentElement.style.display = ex ? 'none' : '';
   if (ex) { $('#db-body').innerHTML = dbExplainHTML(); return; }
   const ms = monthsOf(), sel = $('#db-month'), asOf = asOfDef();
-  sel.innerHTML = '<option value="*">كل الفترة</option>' + ms.slice().reverse().map(m => '<option value="' + m + '">شهر ' + m + '</option>').join('');
-  if (S.dbMonth !== '*' && !ms.includes(S.dbMonth)) S.dbMonth = '*';
+  sel.innerHTML = prdOpts(ms);
+  if (S.dbMonth !== '*' && !prdOK(S.dbMonth, ms)) S.dbMonth = '*';
   sel.value = S.dbMonth; const M = S.dbMonth;
   const inP = e => !e.opening && (M === '*' || e.date.startsWith(M));
-  const P = plCalc(inP), B = plCalc(M === '*' ? () => true : e => e.opening || e.date.slice(0, 7) <= M), n = B.n;
+  const P = plCalc(inP), B = plCalc(M === '*' ? () => true : e => e.opening || e.date.slice(0, M.length) <= M), n = B.n;
   const pm = M === '*' ? null : ms[ms.indexOf(M) - 1], Pp = pm ? plCalc(e => !e.opening && e.date.startsWith(pm)) : null;
   const pct = (v, base) => base ? (v / base * 100).toFixed(1) + '%' : '—';
   const net = P.net, allExp = P.oper + P.admin + P.sell + P.fine + P.machine + P.loss + P.sal;
@@ -4822,7 +4841,7 @@ function renderDB() {
   const agg = (pred, keyFn, valFn) => { const m = new Map(); for (const e of live()) { if (!pred(e)) continue; const k = keyFn(e), v = valFn(e); if (k && v) m.set(k, (m.get(k) || 0) + v); } return [...m].sort((a, b) => b[1] - a[1]); };
   const topC = agg(e => inP(e) && e.dr === 'العملاء' && e.cr !== 'العملاء', e => cl(e.pa), e => e.amtD).slice(0, 5);
   h += '<div class="dbs">أكبر العملاء مبيعًا (% من إجمالي المبيعات)</div><div class="dbc">' + bars(topC, net, '#2E7D3E') + '</div>';
-  const bal = new Map(); for (const e of live()) { if (!(M === '*' || e.opening || e.date.slice(0, 7) <= M)) continue; if (e.dr === 'العملاء') bal.set(cl(e.pa), (bal.get(cl(e.pa)) || 0) + e.amtD); if (e.cr === 'العملاء') bal.set(cl(e.pb), (bal.get(cl(e.pb)) || 0) - e.amtC); }
+  const bal = new Map(); for (const e of live()) { if (!(M === '*' || e.opening || e.date.slice(0, M.length) <= M)) continue; if (e.dr === 'العملاء') bal.set(cl(e.pa), (bal.get(cl(e.pa)) || 0) + e.amtD); if (e.cr === 'العملاء') bal.set(cl(e.pb), (bal.get(cl(e.pb)) || 0) - e.amtC); }
   const topD = [...bal].filter(a => a[0] && a[1] > 0.5).sort((a, b) => b[1] - a[1]).slice(0, 5);
   h += '<div class="dbs">أكبر المديونيات على العملاء</div><div class="dbc">' + bars(topD, ar, '#A63CA0') + '</div>';
   const topE = agg(inP, e => (e.dr === 'المصروفات' || e.cr === 'المصروفات') ? expItem(e) : '', e => e.dr === 'المصروفات' ? e.amtD : -e.amtC).slice(0, 6);
@@ -5136,7 +5155,7 @@ function printHTML(html) {
 function renderDP() {
   const ms = monthsOf(), sel = $('#dp-month'), a0 = asOfDef();
   sel.innerHTML = '<option value="*">حتى اليوم (' + a0 + ')</option>' + ms.map(m => '<option value="' + m + '">حتى نهاية شهر ' + m + '</option>').join('');
-  if (S.dpMonth !== '*' && !ms.includes(S.dpMonth)) S.dpMonth = '*';
+  if (S.dpMonth !== '*' && !prdOK(S.dpMonth, ms)) S.dpMonth = '*';
   sel.value = S.dpMonth;
   const T = S.dpMonth === '*' ? a0 : minD(eomOf(S.dpMonth), a0), B0 = ytdRange(T)[0];
   $('#dp-d').classList.toggle('on', S.dpMode === 'd'); $('#dp-a').classList.toggle('on', S.dpMode === 'a');
@@ -5199,15 +5218,11 @@ function renderLG() {
   const mv = A ? movements(A, null) : [];
   const months = [...new Set(mv.map(m => m.e.date.slice(0, 7)))].sort().reverse();
   const sm = $('#lg-month');
-  sm.innerHTML = '<option value="*">كل الشهور</option>' + months.map(m => '<option value="' + m + '">شهر ' + m + '</option>').join('');
-  if (S.lgMonth !== '*' && !months.includes(S.lgMonth)) S.lgMonth = '*';
+  sm.innerHTML = prdOpts(months);
+  if (S.lgMonth !== '*' && !prdOK(S.lgMonth, months)) S.lgMonth = '*';
   sm.value = S.lgMonth;
   let rows = mv;
-  if (S.lgMonth !== '*') {
-    const before = mv.filter(m => m.e.date.slice(0, 7) < S.lgMonth), prev = before.length ? before[before.length - 1].run : 0;
-    rows = mv.filter(m => m.e.date.startsWith(S.lgMonth));
-    rows = [{ e:{ no:'', date:S.lgMonth + '-01', stmt:'رصيد مرحل', id:'' }, d:0, c:0, who:'', other:'', run:prev }].concat(rows);
-  }
+  if (S.lgMonth !== '*') rows = perRows(mv, S.lgMonth, S.lgAcc);
   const N = (h, k, o) => Object.assign({ h, k, t:'n' }, o);
   const cols = [{ h:'التاريخ', k:m => m.e.date, t:'t' }, N('رقم القيد', m => m.e.no, { raw:1 }), { h:'البيان', k:m => m.e.stmt, t:'t' }, { h:'الطرف', k:m => m.who, t:'t' },
     { h:'الحساب المقابل', k:m => m.other, t:'t' }, N('مدين', m => m.d, { z:1, sum:1 }), N('دائن', m => m.c, { z:1, sum:1 }), N('الرصيد', m => m.run, { neg:1 })];
@@ -5217,7 +5232,7 @@ function renderLG() {
   const allK = 'l|' + A + '|' + S.lgMonth, cap = S.allRows === allK ? 1e9 : capOf(CAP);
   $('#lg-note').innerHTML = (fr.length > cap ? 'معروض ' + cap + ' حركة من ' + fr.length + (gst('lg').sort ? ' حسب الترتيب' : ' (الأحدث)') + '. اختار شهر أو اعرض الكل.' : fr.length + ' حركة') + filterNote('lg');
   $('#lg-tb').innerHTML = gridHTML('lg', fr, cap, m => m.e.id, true, allK);
-  $('#ph-t').textContent = 'دفتر الأستاذ - ' + accT(A) + (S.lgMonth === '*' ? '' : ' - شهر ' + S.lgMonth);
+  $('#ph-t').textContent = 'دفتر الأستاذ - ' + accT(A) + (S.lgMonth === '*' ? '' : ' - ' + perT(S.lgMonth));
 }
 
 /* phone back gesture: step back inside the app, never straight out */
@@ -5266,7 +5281,7 @@ function renderSettings() {
   $('#s-ver').textContent = 'الإصدار ' + VER;
   const xm = $('#x-month'), keep = xm.value || '*';
   const months = [...new Set(live().map(e => e.date.slice(0, 7)))].sort().reverse();
-  xm.innerHTML = '<option value="*">كل الشهور</option>' + months.map(m => '<option value="' + m + '">' + m + '</option>').join(''); xm.value = months.includes(keep) || keep === '*' ? keep : '*';
+  xm.innerHTML = prdOpts(months); xm.value = prdOK(keep, months) ? keep : '*';
   const owner = !!(S.profile && S.profile.role === 'owner');
   $('#s-adm').classList.toggle('hide', !owner); $('#s-vl').classList.toggle('hide', !owner);
   if (owner && navigator.onLine && Date.now() - (S.admAt || 0) > 30000) loadUsers();
@@ -5713,7 +5728,7 @@ function soPrint(isInv) {
     + '<tr><th colspan="4">الإجمالي</th><th>' + soN(soTot(o)) + ' ' + soSym(o.cur) + '</th></tr></table>' + (cl(note) ? '<div style="white-space:pre-wrap"><b>ملاحظات:</b>\n' + esc(note) + '</div>' : '');
   document.body.classList.add('sop'); setTimeout(() => window.print(), 250);
 }
-const VER = '1.72';
+const VER = '1.73';
 const csvQ = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function csvOf(list) {
   const head = ['no', 'date', 'stmt', 'debit_acct', 'credit_acct', 'party_debit', 'party_credit', 'product', 'qty', 'disc', 'price', 'amount', 'opening', 'id'];
@@ -6235,11 +6250,11 @@ function buCalc(M) {
   return { rows, has:!!budData(), k };
 }
 function renderRP() {
-  const T = S.rpTab || 'cf', ms = monthsOf(), sel = $('#rp-month'); if (S.rpMonth !== '*' && !ms.includes(S.rpMonth)) S.rpMonth = '*';
+  const T = S.rpTab || 'cf', ms = monthsOf(), sel = $('#rp-month'); if (S.rpMonth !== '*' && !prdOK(S.rpMonth, ms)) S.rpMonth = '*';
   for (const [id, k] of [['#rp-t1', 'cf'], ['#rp-t2', 'ag'], ['#rp-t3', 'al'], ['#rp-t4', 'be'], ['#rp-t5', 'bu']]) $(id).classList.toggle('on', T === k);
   $('#rp-mrow').style.display = ['cf', 'be', 'bu'].includes(T) ? '' : 'none';
-  sel.innerHTML = '<option value="*">كل الفترة</option>' + ms.map(m => '<option value="' + m + '">شهر ' + m + '</option>').join(''); sel.value = S.rpMonth;
-  const M = S.rpMonth, per = M === '*' ? ' - كل الفترة' : ' - شهر ' + M, tb = '<div class="tbw"><table class="stb" id="rp-tb"></table></div>'; let h = '', ttl = '', fn = null;
+  sel.innerHTML = prdOpts(ms); sel.value = S.rpMonth;
+  const M = S.rpMonth, per = M === '*' ? ' - كل الفترة' : ' - ' + perT(M), tb = '<div class="tbw"><table class="stb" id="rp-tb"></table></div>'; let h = '', ttl = '', fn = null;
   if (T === 'cf') { const cu = S.rpCu !== 'n'; ttl = 'قائمة التدفقات النقدية' + per; h = '<div class="mrow" style="padding-top:10px"><div class="seg" style="margin:0"><button class="' + (cu ? 'on' : '') + '" data-rpcu="y">العهد نقدية</button><button class="' + (cu ? '' : 'on') + '" data-rpcu="n">العهد حساب منفصل</button></div></div>' + tb + '<div class="note" style="padding:8px 14px">' + (cu ? 'من قيود الخزينة والبنك والعهد: الفلوس اللي بتتحول للعهد مش محسوبة مصروف، لكن مصروفاتها ومشترياتها المدفوعة منها بتظهر في بنودها.' : 'من قيود الخزينة والبنك بس: الفلوس المحولة للعهد بتظهر كسطر واحد، ومصروفاتها المدفوعة من العهد مش بتظهر هنا.') + ' التحويل بين الحسابات النقدية مش محسوب.</div>'; fn = () => stmtTable('#rp-tb', ['البيان', 'المبلغ'], cfCalc(M, cu).R); }
   else if (T === 'ag') { ttl = 'أعمار الديون'; const cu = S.rpAg !== 's', { rows, tot, to } = agCalc(cu ? 'العملاء' : 'الموردين');
     h = '<div class="mrow" style="padding-top:10px"><div class="seg" style="margin:0"><button class="' + (cu ? 'on' : '') + '" data-rpag="c">العملاء</button><button class="' + (cu ? '' : 'on') + '" data-rpag="s">الموردين</button></div></div>' +
@@ -6315,10 +6330,10 @@ $('#cs-body').addEventListener('change', e => { const x = e.target; if (x.id ===
   $('#is-pdf').onclick = () => doPrint($('#ph-t').textContent); $('#bs-pdf').onclick = () => doPrint($('#ph-t').textContent);
   $('#is-month').onchange = e => { S.isMonth = e.target.value; renderIS(); }; $('#bs-month').onchange = e => { S.bsMonth = e.target.value; renderBS(); };
   $('#gl-back').onclick = back; $('#gl-pdf').onclick = () => doPrint($('#ph-t').textContent);
-  $('#gl-tb').onclick = e => { const r = e.target.closest('tr[data-id]'); if (r && r.dataset.id) { S.lgAcc = r.dataset.id; S.lgMonth = '*'; push_('lg'); } };
+  $('#gl-tb').onclick = e => { const r = e.target.closest('tr[data-id]'); if (r && r.dataset.id) { S.lgAcc = r.dataset.id; S.lgMonth = CY(); push_('lg'); } };
   $('#j-w').addEventListener('scroll', e => { const w = e.target; if (S.view === 'list' && S.lv === 't' && w.scrollTop + w.clientHeight >= w.scrollHeight - 160 && gst('j').fr.length > S.limit) { S.limit += 100; renderList(); } });
   window.addEventListener('resize', fitGrids);
-  $('#tb-tb').onclick = e => { const r = e.target.closest('tr[data-id]'); if (r && r.dataset.id) { S.lgAcc = r.dataset.id; S.lgMonth = '*'; push_('lg'); } };
+  $('#tb-tb').onclick = e => { const r = e.target.closest('tr[data-id]'); if (r && r.dataset.id) { S.lgAcc = r.dataset.id; S.lgMonth = CY(); push_('lg'); } };
   document.addEventListener('click', e => {
     const th = e.target.closest('th[data-g]'); if (th) { openFS(th.dataset.g, +th.dataset.i); return; }
     const c = e.target.closest('.clr'); if (c) clrG(c.dataset.g);
@@ -6355,7 +6370,7 @@ $('#cs-body').addEventListener('change', e => { const x = e.target; if (x.id ===
   $('#v-home').addEventListener('click', e => { if (e.target.closest('[data-eye]')) { S.shw = !S.shw; renderHome(); } });
   $('#tiles').onclick = e => {
     const b = e.target.closest('.tile'); if (!b) return; const k = b.dataset.k;
-    if (k === 'new') openForm(null); else if (k === 'list') push_('list'); else if (k === 'tb') { S.tbMonth = '*'; push_('tb'); } else if (k === 'gl') push_('gl'); else if (k === 'is') { S.isMonth = '*'; push_('is'); } else if (k === 'bs') { S.bsMonth = '*'; push_('bs'); } else if (k === 'db') { S.dbMonth = '*'; push_('db'); } else if (k === 'hr') { S.hrTab = 'p'; S.hrMonth = ''; push_('hr'); } else if (k === 'cs') { S.csTab = 's'; push_('cs'); } else if (k === 'pr') { S.prTab = 'o'; push_('pr'); } else if (k === 'mp') push_('mp'); else if (k === 'dp') { S.dpMonth = '*'; push_('dp'); } else if (k === 'an') push_('an');
+    if (k === 'new') openForm(null); else if (k === 'list') push_('list'); else if (k === 'tb') { S.tbMonth = CY(); push_('tb'); } else if (k === 'gl') push_('gl'); else if (k === 'is') { S.isMonth = CY(); push_('is'); } else if (k === 'bs') { S.bsMonth = CY(); push_('bs'); } else if (k === 'db') { S.dbMonth = CY(); push_('db'); } else if (k === 'hr') { S.hrTab = 'p'; S.hrMonth = ''; push_('hr'); } else if (k === 'cs') { S.csTab = 's'; push_('cs'); } else if (k === 'pr') { S.prTab = 'o'; push_('pr'); } else if (k === 'mp') push_('mp'); else if (k === 'dp') { S.dpMonth = '*'; push_('dp'); } else if (k === 'an') push_('an');
     else if (k === 'au') push_('au'); else if (k === 'yr') push_('yr'); else if (k === 'arc') push_('arc'); else if (k === 'so') soOpen(); else if (k === 'cc') push_('cc'); else if (k === 'shx') { SHX.wb = null; SHX.sel = null; push_('shx'); } else if (k === 'rp') { S.rpTab = 'cf'; S.rpMonth = '*'; push_('rp'); } else if (k === 'sync') { toast('بنزامن…'); sync(); } else openAcc(k);
   };
   $('#an-list').onclick = e => { const b = e.target.closest('.an'); if (b) openAcc(b.dataset.k); };
